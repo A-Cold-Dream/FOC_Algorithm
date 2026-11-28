@@ -47,6 +47,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
 
     Middlewares/FOC/Generated/My_FOC.c
+    BSP/KEY/key.c
+    BSP/LED/led.c
+    BSP/MT6701/MT6701CT.c
 
 )
 
@@ -55,6 +58,9 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
 
     Middlewares/FOC/Generated
+    BSP/KEY
+    BSP/LED
+    BSP/MT6701
 
 )
 

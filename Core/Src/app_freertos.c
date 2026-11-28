@@ -19,12 +19,20 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "FreeRTOS.h"
+#include "cmsis_os2.h"
+#include "portmacro.h"
+#include "projdefs.h"
 #include "task.h"
 #include "main.h"
 #include "cmsis_os.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+
+#include "led.h"
+#include "key.h"
+#include <complex.h>
+#include <stdint.h>
 
 /* USER CODE END Includes */
 
@@ -35,7 +43,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+volatile key_event_t evt[4];
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -67,6 +75,11 @@ const osThreadAttr_t LedTask_attributes = {
   .name = "LedTask",
   .priority = (osPriority_t) osPriorityNormal,
   .stack_size = 64 * 4
+};
+/* Definitions for xKeyQueue */
+osMessageQueueId_t xKeyQueueHandle;
+const osMessageQueueAttr_t xKeyQueue_attributes = {
+  .name = "xKeyQueue"
 };
 
 /* Private function prototypes -----------------------------------------------*/
@@ -101,6 +114,10 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN RTOS_TIMERS */
   /* start timers, add new ones, ... */
   /* USER CODE END RTOS_TIMERS */
+
+  /* Create the queue(s) */
+  /* creation of xKeyQueue */
+  xKeyQueueHandle = osMessageQueueNew (3, sizeof(key_event_t), &xKeyQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
@@ -154,10 +171,21 @@ void StartMotorTask(void *argument)
 void StartKeyTask(void *argument)
 {
   /* USER CODE BEGIN StartKeyTask */
+
   /* Infinite loop */
   for(;;)
   {
-    osDelay(1);
+    evt[0] = key_scan(GPIOC, GPIO_PIN_9);
+    evt[1] = key_scan(GPIOC, GPIO_PIN_8);
+    evt[2] = key_scan(GPIOC, GPIO_PIN_7);
+    evt[3] = key_scan(GPIOC, GPIO_PIN_6);
+    for (uint8_t i=0; i<4; i++) {
+        key_event_t event = evt[i];
+        if(event != KEY_EVT_NONE){
+          osMessageQueuePut(xKeyQueueHandle, &event, 1, portMAX_DELAY);
+        }
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
   }
   /* USER CODE END StartKeyTask */
 }
@@ -175,7 +203,16 @@ void StartLedTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-    osDelay(1);
+    for (uint8_t i=0; i<4; i++) {
+      key_event_t event;
+      if(osMessageQueueGet(xKeyQueueHandle, &event, NULL, portMAX_DELAY) == osOK){
+          evt[i] = event;
+          if(evt[0] == KEY_EVT_SHORT)
+            LED_ON(&LED_port[0]);
+          if(evt[1] == KEY_EVT_SHORT)
+            LED_OFF(&LED_port[0]);
+      }
+    }
   }
   /* USER CODE END StartLedTask */
 }

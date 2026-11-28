@@ -19,9 +19,6 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "cmsis_os.h"
-#include "stm32g474xx.h"
-#include "stm32g4xx_hal_def.h"
-#include "stm32g4xx_hal_tim.h"
 #include "tim.h"
 #include "gpio.h"
 
@@ -30,6 +27,7 @@
 
 #include "My_FOC.h"
 #include <stdint.h>
+#include "led.h"
 
 /* USER CODE END Includes */
 
@@ -114,6 +112,7 @@ int main(void)
   {
     Error_Handler();
   }
+  LED_init();
 
   /* USER CODE END 2 */
 
@@ -212,7 +211,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     RunEnable = (test_case == 1U || test_case == 2U);
     VBus_Sample = (test_case == 2U) ? 7.0f:12.0f;
 
-    My_ALL_step();
+    My_FOC_step();
     ++model_steps;
   }
 
