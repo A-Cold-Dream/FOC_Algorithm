@@ -15,7 +15,7 @@ void LED_init(void)
         .LED_Pin = GPIO_PIN_14,
         .LED_State = 0
     };
-    LED_port[1] = (LED_t){
+    LED_port[2] = (LED_t){
         .LED_Port = GPIOC,
         .LED_Pin = GPIO_PIN_15,
         .LED_State = 0

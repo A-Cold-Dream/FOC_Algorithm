@@ -43,7 +43,6 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-volatile key_event_t evt[4];
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -175,15 +174,11 @@ void StartKeyTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-    evt[0] = key_scan(GPIOC, GPIO_PIN_9);
-    evt[1] = key_scan(GPIOC, GPIO_PIN_8);
-    evt[2] = key_scan(GPIOC, GPIO_PIN_7);
-    evt[3] = key_scan(GPIOC, GPIO_PIN_6);
-    for (uint8_t i=0; i<4; i++) {
-        key_event_t event = evt[i];
-        if(event != KEY_EVT_NONE){
-          osMessageQueuePut(xKeyQueueHandle, &event, 1, portMAX_DELAY);
-        }
+    for(key_id_t id = KEY_1; id < KEY_NUM; id++){
+      key_event_t event = key_scan(id);
+      if(event.action != KEY_EVT_NONE){
+        osMessageQueuePut(xKeyQueueHandle, &event, 0, osWaitForever);
+      }
     }
     vTaskDelay(pdMS_TO_TICKS(5));
   }
@@ -203,14 +198,24 @@ void StartLedTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-    for (uint8_t i=0; i<4; i++) {
-      key_event_t event;
-      if(osMessageQueueGet(xKeyQueueHandle, &event, NULL, portMAX_DELAY) == osOK){
-          evt[i] = event;
-          if(evt[0] == KEY_EVT_SHORT)
-            LED_ON(&LED_port[0]);
-          if(evt[1] == KEY_EVT_SHORT)
-            LED_OFF(&LED_port[0]);
+    key_event_t event;
+    if(osMessageQueueGet(xKeyQueueHandle, &event, NULL, osWaitForever) == osOK &&
+       event.action == KEY_EVT_SHORT){
+      switch (event.id) {
+      case KEY_1:
+        LED_ON(&LED_port[0]);
+      break;
+      case KEY_2:
+        LED_OFF(&LED_port[0]);
+      break;
+      case KEY_3:
+        LED_ON(&LED_port[1]);
+      break;
+      case KEY_4:
+        LED_OFF(&LED_port[1]);
+      break;
+      default:
+      break;
       }
     }
   }

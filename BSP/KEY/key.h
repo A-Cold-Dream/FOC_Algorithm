@@ -13,14 +13,27 @@ typedef enum{
 } key_state_t;
 
 typedef enum{
+    KEY_1,
+    KEY_2,
+    KEY_3,
+    KEY_4,
+    KEY_NUM
+} key_id_t;
+
+typedef enum{
     KEY_EVT_NONE,
     KEY_EVT_SHORT,
     KEY_EVT_LONG
+} key_action_t;
+
+typedef struct{
+    key_id_t id;
+    key_action_t action;
 } key_event_t;
 
 #define KEY_DEBOUNCE_MS     20
 #define KEY_LONG_MS         800
 
-key_event_t key_scan(GPIO_TypeDef *port,uint16_t pin);
+key_event_t key_scan(key_id_t id);
 
 #endif
