@@ -19,10 +19,17 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "cmsis_os.h"
+#include "stm32g474xx.h"
+#include "stm32g4xx_hal_def.h"
+#include "stm32g4xx_hal_tim.h"
+#include "tim.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+
+#include "My_FOC.h"
+#include <stdint.h>
 
 /* USER CODE END Includes */
 
@@ -44,6 +51,9 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+
+volatile uint32_t model_steps = 0;
+volatile uint32_t model_text_case = 0;
 
 /* USER CODE END PV */
 
@@ -88,7 +98,22 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_TIM7_Init();
   /* USER CODE BEGIN 2 */
+
+  My_FOC_initialize();
+  ACurrent_Sample = 0.0f;
+  BCurrent_Sample = 0.0f;
+  CCurrent_Sample = 0.0f;
+  ElecAngle_rad = 0.0f;
+  MotorActSpd_rpm = 0.0f;
+  MotorSpdRef = 100;
+
+  __HAL_TIM_CLEAR_FLAG(&htim7, TIM_FLAG_UPDATE);
+  if(HAL_TIM_Base_Start_IT(&htim7) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
   /* USER CODE END 2 */
 
@@ -180,6 +205,16 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     HAL_IncTick();
   }
   /* USER CODE BEGIN Callback 1 */
+
+  if(htim ->Instance == TIM7)
+  {
+    const uint32_t test_case = model_text_case;
+    RunEnable = (test_case == 1U || test_case == 2U);
+    VBus_Sample = (test_case == 2U) ? 7.0f:12.0f;
+
+    My_ALL_step();
+    ++model_steps;
+  }
 
   /* USER CODE END Callback 1 */
 }
