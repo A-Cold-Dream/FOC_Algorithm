@@ -19,9 +19,6 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "FreeRTOS.h"
-#include "cmsis_os2.h"
-#include "portmacro.h"
-#include "projdefs.h"
 #include "task.h"
 #include "main.h"
 #include "cmsis_os.h"
@@ -31,8 +28,8 @@
 
 #include "led.h"
 #include "key.h"
-#include <complex.h>
-#include <stdint.h>
+#include "motor_control.h"
+#include "usart.h"
 
 /* USER CODE END Includes */
 
@@ -152,9 +149,42 @@ void MX_FREERTOS_Init(void) {
 void StartMotorTask(void *argument)
 {
   /* USER CODE BEGIN StartMotorTask */
+  uint16_t rpm = 50;
+  uint8_t run = 0;
+  TickType_t last_vbus = xTaskGetTickCount() - pdMS_TO_TICKS(5);
+
   /* Infinite loop */
   for(;;)
   {
+    TickType_t now = xTaskGetTickCount();
+    if(now - last_vbus >= pdMS_TO_TICKS(5)){
+      MotorControl_UpdateBus();
+      last_vbus = now;
+    }
+
+    key_event_t event;
+    if(osMessageQueueGet(xMotorKeyQueueHandle, &event, NULL, 0) == osOK &&
+       event.action == KEY_EVT_SHORT){
+      switch (event.id) {
+      case KEY_1:
+        run = 1;
+      break;
+      case KEY_2:
+        run = 0;
+      break;
+      case KEY_3:
+        if(rpm < 300)
+          rpm += 10;
+      break;
+      case KEY_4:
+        if(rpm > 0)
+          rpm -= 10;
+      break;
+      default:
+      break;
+      }
+      MotorControl_SetCommand(rpm, run);
+    }
     osDelay(1);
   }
   /* USER CODE END StartMotorTask */
@@ -178,6 +208,7 @@ void StartKeyTask(void *argument)
       key_event_t event = key_scan(id);
       if(event.action != KEY_EVT_NONE){
         osMessageQueuePut(xKeyQueueHandle, &event, 0, osWaitForever);
+        osMessageQueuePut(xMotorKeyQueueHandle, &event, 0, osWaitForever);
       }
     }
     vTaskDelay(pdMS_TO_TICKS(5));

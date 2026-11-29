@@ -50,6 +50,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     BSP/KEY/key.c
     BSP/LED/led.c
     BSP/MT6701/MT6701CT.c
+    APP/Services/motor_control.c
 
 )
 
@@ -61,6 +62,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     BSP/KEY
     BSP/LED
     BSP/MT6701
+    APP/Services
 
 )
 

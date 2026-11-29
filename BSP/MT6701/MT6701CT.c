@@ -78,9 +78,21 @@ MT6701CT_Result MT6701CT_InitSSI(MT6701CT_Handle *dev, SPI_HandleTypeDef *spi,
     return MT6701CT_OK;
 }
 
+static MT6701CT_Result MT6701CT_DecodeSSI(const uint8_t rx[3], MT6701CT_Sample *sample)
+{
+    uint32_t frame = ((uint32_t)rx[0] << 16) | ((uint32_t)rx[1] << 8) | rx[2];
+    if (MT6701CT_Crc6(frame >> 6) != (frame & 0x3FU)) {
+        return MT6701CT_CRC_ERROR;
+    }
+
+    sample->raw_angle = (uint16_t)(frame >> 10);
+    sample->ssi_status = (uint8_t)((frame >> 6) & 0x0FU);
+    return MT6701CT_OK;
+}
+
 static MT6701CT_Result MT6701CT_ReadSSI(const MT6701CT_Handle *dev, MT6701CT_Sample *sample)
 {
-    if (HAL_SPI_GetState(dev->spi) != HAL_SPI_STATE_READY) {
+    if (dev->ssi_dma_active || HAL_SPI_GetState(dev->spi) != HAL_SPI_STATE_READY) {
         return MT6701CT_BUSY;
     }
 
@@ -96,14 +108,43 @@ static MT6701CT_Result MT6701CT_ReadSSI(const MT6701CT_Handle *dev, MT6701CT_Sam
         return MT6701CT_FromHAL(status);
     }
 
-    uint32_t frame = ((uint32_t)rx[0] << 16) | ((uint32_t)rx[1] << 8) | rx[2];
-    if (MT6701CT_Crc6(frame >> 6) != (frame & 0x3FU)) {
-        return MT6701CT_CRC_ERROR;
-    }
+    return MT6701CT_DecodeSSI(rx, sample);
+}
 
-    sample->raw_angle = (uint16_t)(frame >> 10);
-    sample->ssi_status = (uint8_t)((frame >> 6) & 0x0FU);
-    return MT6701CT_OK;
+MT6701CT_Result MT6701CT_StartSSI_DMA(MT6701CT_Handle *dev)
+{
+    if (dev == NULL || dev->spi == NULL || dev->spi->hdmatx == NULL || dev->spi->hdmarx == NULL) {
+        return MT6701CT_NOT_INITIALIZED;
+    }
+    if (dev->ssi_dma_active || HAL_SPI_GetState(dev->spi) != HAL_SPI_STATE_READY) {
+        return MT6701CT_BUSY;
+    }
+    dev->ssi_dma_active = 1U;
+    HAL_GPIO_WritePin(dev->cs_port, dev->cs_pin, GPIO_PIN_RESET);
+    MT6701CT_DelayCycles(dev->cs_setup_cycles);
+    HAL_StatusTypeDef status = HAL_SPI_TransmitReceive_DMA(dev->spi, dev->ssi_tx, dev->ssi_rx,
+                                                          sizeof(dev->ssi_rx));
+    if (status != HAL_OK) {
+        HAL_GPIO_WritePin(dev->cs_port, dev->cs_pin, GPIO_PIN_SET);
+        dev->ssi_dma_active = 0U;
+    }
+    return MT6701CT_FromHAL(status);
+}
+
+MT6701CT_Result MT6701CT_FinishSSI_DMA(MT6701CT_Handle *dev, HAL_StatusTypeDef status,
+                                     MT6701CT_Sample *sample)
+{
+    if (dev == NULL || !dev->ssi_dma_active) {
+        return MT6701CT_NOT_INITIALIZED;
+    }
+    MT6701CT_DelayCycles(dev->cs_hold_cycles);
+    HAL_GPIO_WritePin(dev->cs_port, dev->cs_pin, GPIO_PIN_SET);
+    MT6701CT_Result result = MT6701CT_FromHAL(status);
+    if (status == HAL_OK) {
+        result = (sample == NULL) ? MT6701CT_INVALID_ARGUMENT : MT6701CT_DecodeSSI(dev->ssi_rx, sample);
+    }
+    dev->ssi_dma_active = 0U;
+    return result;
 }
 #endif
 

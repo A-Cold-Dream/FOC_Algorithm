@@ -50,6 +50,9 @@ typedef struct {
     uint16_t cs_pin;
     uint32_t cs_setup_cycles;
     uint32_t cs_hold_cycles;
+    uint8_t ssi_tx[3];
+    uint8_t ssi_rx[3];
+    volatile uint8_t ssi_dma_active;
 #endif
 #if defined(HAL_I2C_MODULE_ENABLED)
     I2C_HandleTypeDef *i2c;
@@ -69,6 +72,11 @@ typedef struct {
 MT6701CT_Result MT6701CT_InitSSI(MT6701CT_Handle *dev, SPI_HandleTypeDef *spi,
                                 GPIO_TypeDef *cs_port, uint16_t cs_pin,
                                 uint32_t sck_hz, uint32_t timeout_ms);
+
+/* 从 SPI 完成或错误回调调用 Finish，统一释放片选。 */
+MT6701CT_Result MT6701CT_StartSSI_DMA(MT6701CT_Handle *dev);
+MT6701CT_Result MT6701CT_FinishSSI_DMA(MT6701CT_Handle *dev, HAL_StatusTypeDef status,
+                                     MT6701CT_Sample *sample);
 #endif
 
 #if defined(HAL_I2C_MODULE_ENABLED)
