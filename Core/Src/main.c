@@ -30,6 +30,7 @@
 /* USER CODE BEGIN Includes */
 
 #include "led.h"
+#include "MT6701CT.h"
 #include "system_init.h"
 #include "motor_control.h"
 
@@ -98,7 +99,6 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_DMA_Init();
-  MX_TIM7_Init();
   MX_SPI1_Init();
   MX_TIM1_Init();
   MX_USART3_UART_Init();
@@ -199,6 +199,11 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     HAL_IncTick();
   }
   /* USER CODE BEGIN Callback 1 */
+
+  if(htim ->Instance == TIM1)
+  {
+    MT6701_TriggerRead();
+  }
 
   /* USER CODE END Callback 1 */
 }

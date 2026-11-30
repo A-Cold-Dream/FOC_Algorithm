@@ -21,6 +21,11 @@
 #include "usart.h"
 
 /* USER CODE BEGIN 0 */
+#include <stdint.h>
+#include <stdio.h>
+#include "cmsis_os2.h"
+
+extern osMutexId_t xUartTXMutexHandle;
 
 /* USER CODE END 0 */
 
@@ -182,5 +187,13 @@ void HAL_UART_MspDeInit(UART_HandleTypeDef* uartHandle)
 }
 
 /* USER CODE BEGIN 1 */
+
+int fputc(int ch, FILE *f)
+{
+  osMutexAcquire(xUartTXMutexHandle, osWaitForever);
+  HAL_UART_Transmit(&huart3, (uint8_t *)&ch, 1, HAL_MAX_DELAY);
+  osMutexRelease(xUartTXMutexHandle);
+  return ch;
+}
 
 /* USER CODE END 1 */

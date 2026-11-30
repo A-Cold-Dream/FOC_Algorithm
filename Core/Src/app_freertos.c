@@ -29,7 +29,10 @@
 #include "led.h"
 #include "key.h"
 #include "motor_control.h"
+#include "uart_app.h"
 #include "usart.h"
+#include <stdint.h>
+#include <string.h>
 
 /* USER CODE END Includes */
 
@@ -92,6 +95,16 @@ osMessageQueueId_t xMotorKeyQueueHandle;
 const osMessageQueueAttr_t xMotorKeyQueue_attributes = {
   .name = "xMotorKeyQueue"
 };
+/* Definitions for xUartTxQueue */
+osMessageQueueId_t xUartTxQueueHandle;
+const osMessageQueueAttr_t xUartTxQueue_attributes = {
+  .name = "xUartTxQueue"
+};
+/* Definitions for xUartTXMutex */
+osMutexId_t xUartTXMutexHandle;
+const osMutexAttr_t xUartTXMutex_attributes = {
+  .name = "xUartTXMutex"
+};
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -114,6 +127,9 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN Init */
 
   /* USER CODE END Init */
+  /* Create the mutex(es) */
+  /* creation of xUartTXMutex */
+  xUartTXMutexHandle = osMutexNew(&xUartTXMutex_attributes);
 
   /* USER CODE BEGIN RTOS_MUTEX */
   /* add mutexes, ... */
@@ -133,6 +149,9 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of xMotorKeyQueue */
   xMotorKeyQueueHandle = osMessageQueueNew (8, sizeof(key_event_t), &xMotorKeyQueue_attributes);
+
+  /* creation of xUartTxQueue */
+  xUartTxQueueHandle = osMessageQueueNew (8, 128, &xUartTxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
@@ -289,51 +308,32 @@ void StartLedTask(void *argument)
 void StartTelemetryTask(void *argument)
 {
   /* USER CODE BEGIN StartTelemetryTask */
-  //仅用来发送波形数据
-  
-  // static struct{
-  //   float data[MOTOR_WAVE_CHANNELS];
-  //   uint8_t tail[4];
-  // } frame = {.tail = {0x00, 0x00, 0x80, 0x7F}};
-  // static uint8_t state_line[] = "motor_state=0 key1_seen=0 foc_tick=0 enc_tick=0 enc_err=0 enc_detail=00\r\n";
-  // static const char hex[] = "0123456789ABCDEF";
-  // TickType_t last_text = xTaskGetTickCount() - pdMS_TO_TICKS(500);
-  // uint32_t last_steps = 0;
-  // uint32_t last_encoder_samples = 0;
+  //仅用来发送波形数据与打印信息
+  char buf[128];
 
   for(;;)
   {
-    // if(huart3.gState == HAL_UART_STATE_READY){
-    //   if(motor_state_text){
-    //     TickType_t now = xTaskGetTickCount();
-    //     if(now - last_text >= pdMS_TO_TICKS(500)){
-    //       // 获取电机状态和编码器故障信息，调用 USART3 DMA 打印一行
-    //       uint32_t steps = model_steps;
-    //       uint32_t samples = motor_encoder_samples;
-    //       motor_state_t state = motor_state;
-    //       uint16_t fault = (state == MOTOR_ENCODER_ERROR) ? motor_encoder_fault : 0U;
-    //       const uint32_t detail_index = sizeof("motor_state=0 key1_seen=0 foc_tick=0 enc_tick=0 enc_err=0 enc_detail=") - 1U;
-    //       state_line[sizeof("motor_state=") - 1U] = (uint8_t)('0' + state);
-    //       state_line[sizeof("motor_state=0 key1_seen=") - 1U] = motor_key1_seen ? '1' : '0';
-    //       state_line[sizeof("motor_state=0 key1_seen=0 foc_tick=") - 1U] = (steps != last_steps) ? '1' : '0';
-    //       state_line[sizeof("motor_state=0 key1_seen=0 foc_tick=0 enc_tick=") - 1U] = (samples != last_encoder_samples) ? '1' : '0';
-    //       state_line[sizeof("motor_state=0 key1_seen=0 foc_tick=0 enc_tick=0 enc_err=") - 1U] = (uint8_t)('0' + (fault >> 8));
-    //       state_line[detail_index] = (uint8_t)hex[(fault >> 4) & 0x0FU];
-    //       state_line[detail_index + 1U] = (uint8_t)hex[fault & 0x0FU];
-    //       if(HAL_UART_Transmit_DMA(&huart3, state_line, sizeof(state_line) - 1U) == HAL_OK){
-    //         last_text = now;
-    //         last_steps = steps;
-    //         last_encoder_samples = samples;
-    //       }
-    //     }
-    //   }
-    //   else{
-    //     // 从电机控制回调获取波形数据，调用 USART3 DMA 发送 JustFloat
-    //     MotorControl_ReadWave(frame.data);
-    //     HAL_UART_Transmit_DMA(&huart3, (uint8_t *)&frame, sizeof(frame));
-    //   }
-    // }
-    osDelay(10);
+
+    int length;
+    if (osMessageQueueGet(xUartTxQueueHandle, buf, NULL, 0U) == osOK)
+    {
+      length = (int)strlen(buf);
+    }
+    else
+    {
+      const uint32_t angle_cdeg =
+          (uint32_t)(MT6701_GetAngle() * (36000.0f / Value_2PI) + 0.5f);
+      length = snprintf(buf, sizeof(buf), "%lu.%02lu\r\n",
+                        (unsigned long)(angle_cdeg / 100U),
+                        (unsigned long)(angle_cdeg % 100U));
+    }
+
+    if (length > 0 && (size_t)length < sizeof(buf))
+    {
+      HAL_UART_Transmit(&huart3, (uint8_t *)buf, (uint16_t)length, 20U);
+    }
+
+    osDelay(50U);
   }
   /* USER CODE END StartTelemetryTask */
 }
