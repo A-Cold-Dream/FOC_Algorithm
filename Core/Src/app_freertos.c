@@ -171,50 +171,50 @@ void MX_FREERTOS_Init(void) {
 void StartMotorTask(void *argument)
 {
   /* USER CODE BEGIN StartMotorTask */
-  uint16_t rpm = 50;
-  uint8_t run = 0;
-  TickType_t last_vbus = xTaskGetTickCount() - pdMS_TO_TICKS(5);
+  // uint16_t rpm = 50;
+  // uint8_t run = 0;
+  // TickType_t last_vbus = xTaskGetTickCount() - pdMS_TO_TICKS(5);
 
   /* Infinite loop */
   for(;;)
   {
-    TickType_t now = xTaskGetTickCount();
-    if(now - last_vbus >= pdMS_TO_TICKS(5)){
-      MotorControl_UpdateBus();
-      last_vbus = now;
-    }
+    // TickType_t now = xTaskGetTickCount();
+    // if(now - last_vbus >= pdMS_TO_TICKS(5)){
+    //   MotorControl_UpdateBus();
+    //   last_vbus = now;
+    // }
 
-    key_event_t event;
-    // 从电机按键队列获取短按事件，更新启动请求或目标转速
-    if(osMessageQueueGet(xMotorKeyQueueHandle, &event, NULL, 0) == osOK &&
-       event.action == KEY_EVT_SHORT){
-      switch (event.id) {
-      case KEY_1:
-        run = 1;
-      break;
-      case KEY_2:
-        run = 0;
-      break;
-      case KEY_3:
-        if(rpm < 300)
-          rpm += 10;
-      break;
-      case KEY_4:
-        if(rpm > 0)
-          rpm -= 10;
-      break;
-      default:
-      break;
-      }
-      if(event.id == KEY_1){
-        // 记录 MotorTask 已收到 KEY1 短按，供串口诊断
-        motor_key1_seen = 1;
-        MotorControl_RequestStart(rpm);
-      }
-      else{
-        MotorControl_SetCommand(rpm, run);
-      }
-    }
+    // key_event_t event;
+    // // 从电机按键队列获取短按事件，更新启动请求或目标转速
+    // if(osMessageQueueGet(xMotorKeyQueueHandle, &event, NULL, 0) == osOK &&
+    //    event.action == KEY_EVT_SHORT){
+    //   switch (event.id) {
+    //   case KEY_1:
+    //     run = 1;
+    //   break;
+    //   case KEY_2:
+    //     run = 0;
+    //   break;
+    //   case KEY_3:
+    //     if(rpm < 300)
+    //       rpm += 10;
+    //   break;
+    //   case KEY_4:
+    //     if(rpm > 0)
+    //       rpm -= 10;
+    //   break;
+    //   default:
+    //   break;
+    //   }
+    //   if(event.id == KEY_1){
+    //     // 记录 MotorTask 已收到 KEY1 短按，供串口诊断
+    //     motor_key1_seen = 1;
+    //     MotorControl_RequestStart(rpm);
+    //   }
+    //   else{
+    //     MotorControl_SetCommand(rpm, run);
+    //   }
+    // }
     osDelay(1);
   }
   /* USER CODE END StartMotorTask */
@@ -256,6 +256,7 @@ void StartKeyTask(void *argument)
 void StartLedTask(void *argument)
 {
   /* USER CODE BEGIN StartLedTask */
+
   /* Infinite loop */
   for(;;)
   {
@@ -288,48 +289,50 @@ void StartLedTask(void *argument)
 void StartTelemetryTask(void *argument)
 {
   /* USER CODE BEGIN StartTelemetryTask */
-  static struct{
-    float data[MOTOR_WAVE_CHANNELS];
-    uint8_t tail[4];
-  } frame = {.tail = {0x00, 0x00, 0x80, 0x7F}};
-  static uint8_t state_line[] = "motor_state=0 key1_seen=0 foc_tick=0 enc_tick=0 enc_err=0 enc_detail=00\r\n";
-  static const char hex[] = "0123456789ABCDEF";
-  TickType_t last_text = xTaskGetTickCount() - pdMS_TO_TICKS(500);
-  uint32_t last_steps = 0;
-  uint32_t last_encoder_samples = 0;
+  //仅用来发送波形数据
+  
+  // static struct{
+  //   float data[MOTOR_WAVE_CHANNELS];
+  //   uint8_t tail[4];
+  // } frame = {.tail = {0x00, 0x00, 0x80, 0x7F}};
+  // static uint8_t state_line[] = "motor_state=0 key1_seen=0 foc_tick=0 enc_tick=0 enc_err=0 enc_detail=00\r\n";
+  // static const char hex[] = "0123456789ABCDEF";
+  // TickType_t last_text = xTaskGetTickCount() - pdMS_TO_TICKS(500);
+  // uint32_t last_steps = 0;
+  // uint32_t last_encoder_samples = 0;
 
   for(;;)
   {
-    if(huart3.gState == HAL_UART_STATE_READY){
-      if(motor_state_text){
-        TickType_t now = xTaskGetTickCount();
-        if(now - last_text >= pdMS_TO_TICKS(500)){
-          // 获取电机状态和编码器故障信息，调用 USART3 DMA 打印一行
-          uint32_t steps = model_steps;
-          uint32_t samples = motor_encoder_samples;
-          motor_state_t state = motor_state;
-          uint16_t fault = (state == MOTOR_ENCODER_ERROR) ? motor_encoder_fault : 0U;
-          const uint32_t detail_index = sizeof("motor_state=0 key1_seen=0 foc_tick=0 enc_tick=0 enc_err=0 enc_detail=") - 1U;
-          state_line[sizeof("motor_state=") - 1U] = (uint8_t)('0' + state);
-          state_line[sizeof("motor_state=0 key1_seen=") - 1U] = motor_key1_seen ? '1' : '0';
-          state_line[sizeof("motor_state=0 key1_seen=0 foc_tick=") - 1U] = (steps != last_steps) ? '1' : '0';
-          state_line[sizeof("motor_state=0 key1_seen=0 foc_tick=0 enc_tick=") - 1U] = (samples != last_encoder_samples) ? '1' : '0';
-          state_line[sizeof("motor_state=0 key1_seen=0 foc_tick=0 enc_tick=0 enc_err=") - 1U] = (uint8_t)('0' + (fault >> 8));
-          state_line[detail_index] = (uint8_t)hex[(fault >> 4) & 0x0FU];
-          state_line[detail_index + 1U] = (uint8_t)hex[fault & 0x0FU];
-          if(HAL_UART_Transmit_DMA(&huart3, state_line, sizeof(state_line) - 1U) == HAL_OK){
-            last_text = now;
-            last_steps = steps;
-            last_encoder_samples = samples;
-          }
-        }
-      }
-      else{
-        // 从电机控制回调获取波形数据，调用 USART3 DMA 发送 JustFloat
-        MotorControl_ReadWave(frame.data);
-        HAL_UART_Transmit_DMA(&huart3, (uint8_t *)&frame, sizeof(frame));
-      }
-    }
+    // if(huart3.gState == HAL_UART_STATE_READY){
+    //   if(motor_state_text){
+    //     TickType_t now = xTaskGetTickCount();
+    //     if(now - last_text >= pdMS_TO_TICKS(500)){
+    //       // 获取电机状态和编码器故障信息，调用 USART3 DMA 打印一行
+    //       uint32_t steps = model_steps;
+    //       uint32_t samples = motor_encoder_samples;
+    //       motor_state_t state = motor_state;
+    //       uint16_t fault = (state == MOTOR_ENCODER_ERROR) ? motor_encoder_fault : 0U;
+    //       const uint32_t detail_index = sizeof("motor_state=0 key1_seen=0 foc_tick=0 enc_tick=0 enc_err=0 enc_detail=") - 1U;
+    //       state_line[sizeof("motor_state=") - 1U] = (uint8_t)('0' + state);
+    //       state_line[sizeof("motor_state=0 key1_seen=") - 1U] = motor_key1_seen ? '1' : '0';
+    //       state_line[sizeof("motor_state=0 key1_seen=0 foc_tick=") - 1U] = (steps != last_steps) ? '1' : '0';
+    //       state_line[sizeof("motor_state=0 key1_seen=0 foc_tick=0 enc_tick=") - 1U] = (samples != last_encoder_samples) ? '1' : '0';
+    //       state_line[sizeof("motor_state=0 key1_seen=0 foc_tick=0 enc_tick=0 enc_err=") - 1U] = (uint8_t)('0' + (fault >> 8));
+    //       state_line[detail_index] = (uint8_t)hex[(fault >> 4) & 0x0FU];
+    //       state_line[detail_index + 1U] = (uint8_t)hex[fault & 0x0FU];
+    //       if(HAL_UART_Transmit_DMA(&huart3, state_line, sizeof(state_line) - 1U) == HAL_OK){
+    //         last_text = now;
+    //         last_steps = steps;
+    //         last_encoder_samples = samples;
+    //       }
+    //     }
+    //   }
+    //   else{
+    //     // 从电机控制回调获取波形数据，调用 USART3 DMA 发送 JustFloat
+    //     MotorControl_ReadWave(frame.data);
+    //     HAL_UART_Transmit_DMA(&huart3, (uint8_t *)&frame, sizeof(frame));
+    //   }
+    // }
     osDelay(10);
   }
   /* USER CODE END StartTelemetryTask */

@@ -30,6 +30,7 @@
 /* USER CODE BEGIN Includes */
 
 #include "led.h"
+#include "system_init.h"
 #include "motor_control.h"
 
 /* USER CODE END Includes */
@@ -105,8 +106,8 @@ int main(void)
   MX_ADC2_Init();
   /* USER CODE BEGIN 2 */
 
-  LED_init();
-  MotorControl_Init();
+  All_init();
+  // MotorControl_Init();
 
   /* USER CODE END 2 */
 
