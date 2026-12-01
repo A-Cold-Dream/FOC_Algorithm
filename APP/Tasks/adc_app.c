@@ -1,10 +1,14 @@
 #include "adc_app.h"
+#include "My_FOC.h"
+#include <math.h>
+#include <stdint.h>
 
 #define ADC_ZERO_SAMPLES   128U//采满128个数据
 
-static uint16_t current_raw_a, current_raw_b;
-static float current_zero_a, current_zero_b;
+static uint16_t current_raw_a, current_raw_b;//ab累加值
+static float current_zero_a, current_zero_b;//ab零偏
 static volatile uint8_t current_valid;
+uint32_t Vbus_buf[30];//DMA缓存
 
 void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
@@ -65,4 +69,12 @@ uint8_t ADC_ReadCurrent(adc_current_sample_t *sample)
     };
     __set_PRIMASK(primask);
     return valid;
+}
+
+void ADC_VBusRead(void)
+{
+    for (uint8_t i=0; i<30; i++) {
+        VBus_Sample += Vbus_buf[i];
+    }
+    VBus_Sample = (VBus_Sample/30U) * 3.3f / 4096U * 16U;
 }

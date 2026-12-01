@@ -118,8 +118,8 @@ void HAL_SPI_MspInit(SPI_HandleTypeDef* spiHandle)
     HAL_NVIC_EnableIRQ(SPI1_IRQn);
   /* USER CODE BEGIN SPI1_MspInit 1 */
 
-    /* RX Only 在 CubeMX 只生成 RX DMA，SSI 还需要发送占位字节。 */
-    hdma_spi1_tx.Instance = DMA1_Channel4;
+    /* SPI1用DMA1通道5发送MT6701占位字节，通道4用于ADC2采样。 */
+    hdma_spi1_tx.Instance = DMA1_Channel5;
     hdma_spi1_tx.Init.Request = DMA_REQUEST_SPI1_TX;
     hdma_spi1_tx.Init.Direction = DMA_MEMORY_TO_PERIPH;
     hdma_spi1_tx.Init.PeriphInc = DMA_PINC_DISABLE;
@@ -133,8 +133,8 @@ void HAL_SPI_MspInit(SPI_HandleTypeDef* spiHandle)
     }
     __HAL_LINKDMA(spiHandle, hdmatx, hdma_spi1_tx);
     // 先处理发送 DMA 完成，再由接收 DMA 回调发布角度。
-    HAL_NVIC_SetPriority(DMA1_Channel4_IRQn, 3, 0);
-    HAL_NVIC_EnableIRQ(DMA1_Channel4_IRQn);
+    HAL_NVIC_SetPriority(DMA1_Channel5_IRQn, 3, 0);
+    HAL_NVIC_EnableIRQ(DMA1_Channel5_IRQn);
 
   /* USER CODE END SPI1_MspInit 1 */
   }
@@ -164,7 +164,7 @@ void HAL_SPI_MspDeInit(SPI_HandleTypeDef* spiHandle)
     HAL_NVIC_DisableIRQ(SPI1_IRQn);
   /* USER CODE BEGIN SPI1_MspDeInit 1 */
 
-    HAL_NVIC_DisableIRQ(DMA1_Channel4_IRQn);
+    HAL_NVIC_DisableIRQ(DMA1_Channel5_IRQn);
     HAL_DMA_DeInit(spiHandle->hdmatx);
 
   /* USER CODE END SPI1_MspDeInit 1 */

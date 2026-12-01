@@ -30,6 +30,7 @@
 #include "key.h"
 #include "motor_control.h"
 #include "uart_app.h"
+#include "adc_app.h"
 #include "usart.h"
 #include <stdint.h>
 #include <string.h>
@@ -285,6 +286,7 @@ void StartTelemetryTask(void *argument)
     {
       last_tx = now;
       TX_proc();
+      ADC_VBusRead();
     }
     // 两次DMA发送之间，从uart_printf队列取出文本并发送
     else if(osMessageQueueGet(xUartTxQueueHandle, buf, NULL, tx_period - elapsed) == osOK)

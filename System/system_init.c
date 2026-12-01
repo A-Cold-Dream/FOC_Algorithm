@@ -1,8 +1,7 @@
 #include "system_init.h"
-#include "adc.h"
-#include "main.h"
-#include "stm32g4xx_hal_adc_ex.h"
-#include "stm32g4xx_hal_def.h"
+#include "adc_app.h"
+
+
 
 
 
@@ -20,6 +19,8 @@ void All_init(void)
     if(HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED) != HAL_OK ||
        HAL_ADCEx_InjectedStart_IT(&hadc1) != HAL_OK)
         Error_Handler();
+    // 启动ADC2的DMA，将母线电压原始采样写入Vbus_buf
+    HAL_ADC_Start_DMA(&hadc2, Vbus_buf, 30);
 
     //定时器初始化并启动
     __HAL_TIM_CLEAR_FLAG(&htim1, TIM_FLAG_UPDATE);
