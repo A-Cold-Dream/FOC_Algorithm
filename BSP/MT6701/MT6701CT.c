@@ -96,10 +96,11 @@ void MT6701_ProcessDMA(void)
 
     MT6701_CS_HIGH();
 
-    /* 合并3字节为24位原始值 (MSB在前) */
-    raw = (uint32_t)(mt6701_rx_buf[0] << 16 |
-                     mt6701_rx_buf[1] << 8  |
-                     mt6701_rx_buf[2]);
+    // 在SPI接收完成后合并3个字节，将完整帧交给串口任务读取
+    raw = ((uint32_t)mt6701_rx_buf[0] << 16U) |
+          ((uint32_t)mt6701_rx_buf[1] << 8U) |
+          (uint32_t)mt6701_rx_buf[2];
+    mt6701.data_raw = raw;
 
     /* 检测磁铁远离 (全零数据) */
     if (raw == 0x00000000U)
@@ -115,15 +116,12 @@ void MT6701_ProcessDMA(void)
     }
     /* CRC失败不设error_raw=1，匹配例程行为：CRC仅作质量参考 */
 
-    /* 无论CRC是否通过，使用本次数据计算角度 */
-    mt6701.data_raw = raw;
-
     /* 提取14位角度 [23:10]，转换为机械角度 [0, 2π) 弧度 */
-    angle_cnt = (uint16_t)((mt6701.data_raw & MT6701_ANGLE_MASK) >> MT6701_ANGLE_SHIFT);
+    angle_cnt = (uint16_t)((raw & MT6701_ANGLE_MASK) >> MT6701_ANGLE_SHIFT);
     mt6701.mech_angle = (float)angle_cnt * Value_2PI / (float)MT6701_COUNTER_MAX;
 
     /* 保存本次有效数据 */
-    mt6701.data_last = mt6701.data_raw;
+    mt6701.data_last = raw;
 
 err_filter:
     /* 错误滤波: 连续5次状态一致才更新error_valid */
@@ -157,6 +155,11 @@ float MT6701_GetAngle(void)
     return mt6701.mech_angle;
 }
 
+
+uint32_t MT6701_GetRawFrame(void)
+{
+    return mt6701.data_raw;
+}
 
 void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef *hspi)
 {

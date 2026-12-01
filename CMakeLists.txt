@@ -52,6 +52,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     BSP/MT6701/MT6701CT.c
     APP/Services/motor_control.c
     APP/Tasks/uart_app.c
+    APP/Tasks/adc_app.c
     System/system_init.c
 )
 

@@ -83,7 +83,7 @@ osThreadId_t TelemetryTaskHandle;
 const osThreadAttr_t TelemetryTask_attributes = {
   .name = "TelemetryTask",
   .priority = (osPriority_t) osPriorityBelowNormal,
-  .stack_size = 128 * 4
+  .stack_size = 256 * 4
 };
 /* Definitions for xKeyQueue */
 osMessageQueueId_t xKeyQueueHandle;
@@ -190,50 +190,13 @@ void MX_FREERTOS_Init(void) {
 void StartMotorTask(void *argument)
 {
   /* USER CODE BEGIN StartMotorTask */
-  // uint16_t rpm = 50;
-  // uint8_t run = 0;
-  // TickType_t last_vbus = xTaskGetTickCount() - pdMS_TO_TICKS(5);
+
+
 
   /* Infinite loop */
   for(;;)
   {
-    // TickType_t now = xTaskGetTickCount();
-    // if(now - last_vbus >= pdMS_TO_TICKS(5)){
-    //   MotorControl_UpdateBus();
-    //   last_vbus = now;
-    // }
 
-    // key_event_t event;
-    // // 从电机按键队列获取短按事件，更新启动请求或目标转速
-    // if(osMessageQueueGet(xMotorKeyQueueHandle, &event, NULL, 0) == osOK &&
-    //    event.action == KEY_EVT_SHORT){
-    //   switch (event.id) {
-    //   case KEY_1:
-    //     run = 1;
-    //   break;
-    //   case KEY_2:
-    //     run = 0;
-    //   break;
-    //   case KEY_3:
-    //     if(rpm < 300)
-    //       rpm += 10;
-    //   break;
-    //   case KEY_4:
-    //     if(rpm > 0)
-    //       rpm -= 10;
-    //   break;
-    //   default:
-    //   break;
-    //   }
-    //   if(event.id == KEY_1){
-    //     // 记录 MotorTask 已收到 KEY1 短按，供串口诊断
-    //     motor_key1_seen = 1;
-    //     MotorControl_RequestStart(rpm);
-    //   }
-    //   else{
-    //     MotorControl_SetCommand(rpm, run);
-    //   }
-    // }
     osDelay(1);
   }
   /* USER CODE END StartMotorTask */
@@ -308,32 +271,28 @@ void StartLedTask(void *argument)
 void StartTelemetryTask(void *argument)
 {
   /* USER CODE BEGIN StartTelemetryTask */
-  //仅用来发送波形数据与打印信息
-  char buf[128];
+  static char buf[128];
+  const TickType_t tx_period = pdMS_TO_TICKS(50U);
+  TickType_t last_tx = xTaskGetTickCount() - tx_period;
 
   for(;;)
   {
+    TickType_t now = xTaskGetTickCount();
+    TickType_t elapsed = now - last_tx;
 
-    int length;
-    if (osMessageQueueGet(xUartTxQueueHandle, buf, NULL, 0U) == osOK)
+    // 每50 ms调用TX_proc发送MT6701角度和原始帧
+    if(elapsed >= tx_period)
     {
-      length = (int)strlen(buf);
+      last_tx = now;
+      TX_proc();
     }
-    else
+    // 两次DMA发送之间，从uart_printf队列取出文本并发送
+    else if(osMessageQueueGet(xUartTxQueueHandle, buf, NULL, tx_period - elapsed) == osOK)
     {
-      const uint32_t angle_cdeg =
-          (uint32_t)(MT6701_GetAngle() * (36000.0f / Value_2PI) + 0.5f);
-      length = snprintf(buf, sizeof(buf), "%lu.%02lu\r\n",
-                        (unsigned long)(angle_cdeg / 100U),
-                        (unsigned long)(angle_cdeg % 100U));
+      osMutexAcquire(xUartTXMutexHandle, osWaitForever);
+      HAL_UART_Transmit(&huart3, (uint8_t *)buf, (uint16_t)strlen(buf), HAL_MAX_DELAY);
+      osMutexRelease(xUartTXMutexHandle);
     }
-
-    if (length > 0 && (size_t)length < sizeof(buf))
-    {
-      HAL_UART_Transmit(&huart3, (uint8_t *)buf, (uint16_t)length, 20U);
-    }
-
-    osDelay(50U);
   }
   /* USER CODE END StartTelemetryTask */
 }
