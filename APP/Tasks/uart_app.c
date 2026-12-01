@@ -1,6 +1,7 @@
 #include "uart_app.h"
 #include "My_FOC.h"
 #include "adc_app.h"
+#include "motor_control.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -78,7 +79,11 @@ void TX_proc(void)
 
     // 其他数据的TX_Printf写在这里，下面统一发送
 
-    TX_Printf("%ld\r\n",(uint32_t)VBus_Sample);
+    TX_Printf("%ld\r\n", (long)VBus_Sample);
+    // 打印标定和闭环状态、编码器零位和方向、实测转速
+    TX_Printf("motor_state=%u zero=%u dir=%d rpm=%ld\r\n", (unsigned)motor_state,
+              (unsigned)motor_encoder_zero_raw, (int)motor_encoder_direction,
+              lroundf(MotorActSpd_rpm));
 
     
 

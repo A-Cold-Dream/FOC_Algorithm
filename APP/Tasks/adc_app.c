@@ -1,5 +1,5 @@
 #include "adc_app.h"
-#include "My_FOC.h"
+#include "motor_control.h"
 #include <math.h>
 #include <stdint.h>
 
@@ -8,7 +8,7 @@
 static uint16_t current_raw_a, current_raw_b;//ab累加值
 static float current_zero_a, current_zero_b;//ab零偏
 static volatile uint8_t current_valid;
-uint32_t Vbus_buf[30];//DMA缓存
+uint32_t Vbus_buf[ADC_VBUS_SAMPLES];//DMA缓存
 
 void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
@@ -24,6 +24,7 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
        raw_b == 0U || raw_b >= 4096U - 1U)
     {
         current_valid = 0U;
+        MotorControl_Step(0U);
         return;
     }
 
@@ -50,6 +51,9 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
     current_raw_a = (uint16_t)raw_a;
     current_raw_b = (uint16_t)raw_b;
     current_valid = 1U;
+
+    // 两相电流就绪后，在本次ADC1注入中断执行标定或FOC控制
+    MotorControl_Step(1U);
 }
 
 uint8_t ADC_ReadCurrent(adc_current_sample_t *sample)
@@ -71,10 +75,35 @@ uint8_t ADC_ReadCurrent(adc_current_sample_t *sample)
     return valid;
 }
 
-void ADC_VBusRead(void)
+static void ADC_VBusRead(const uint32_t *samples)
 {
-    for (uint8_t i=0; i<30; i++) {
-        VBus_Sample += Vbus_buf[i];
+    // 对ADC2刚写完的半个缓冲区求平均，将母线电压换算为V
+    uint32_t sum = 0U;
+    for(uint32_t i = 0; i < ADC_VBUS_SAMPLES / 2U; i++)
+        sum += samples[i];
+
+    VBus_Sample = (float)sum * (3.3f * 16.0f / (4096U * (ADC_VBUS_SAMPLES / 2U)));
+}
+
+void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef *hadc)
+{
+    if(hadc == &hadc2)
+        ADC_VBusRead(Vbus_buf);
+}
+
+void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
+{
+    if(hadc == &hadc2)
+        ADC_VBusRead(&Vbus_buf[ADC_VBUS_SAMPLES / 2U]);
+}
+
+void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *hadc)
+{
+    if(hadc == &hadc2)
+        VBus_Sample = 0.0f;
+    else if(hadc == &hadc1)
+    {
+        current_valid = 0U;
+        MotorControl_Step(0U);
     }
-    VBus_Sample = (VBus_Sample/30U) * 3.3f / 4096U * 16U;
 }

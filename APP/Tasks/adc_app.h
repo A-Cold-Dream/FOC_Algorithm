@@ -13,9 +13,9 @@ typedef struct
     float ia, ib, ic;
 } adc_current_sample_t;
 
-extern uint32_t Vbus_buf[30];//DMA缓存
+#define ADC_VBUS_SAMPLES 30U
+extern uint32_t Vbus_buf[ADC_VBUS_SAMPLES];//DMA缓存
 
 uint8_t ADC_ReadCurrent(adc_current_sample_t *sample);
-void ADC_VBusRead(void);
 
 #endif

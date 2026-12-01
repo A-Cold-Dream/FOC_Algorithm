@@ -192,13 +192,25 @@ void StartMotorTask(void *argument)
 {
   /* USER CODE BEGIN StartMotorTask */
 
-
+  key_event_t event;
 
   /* Infinite loop */
   for(;;)
   {
-
-    osDelay(1);
+     if(osMessageQueueGet(xMotorKeyQueueHandle, &event, NULL, osWaitForever) == osOK &&
+       event.action == KEY_EVT_SHORT)
+    {
+        if(event.id == KEY_1)
+        {
+            // 发送50 rpm启动请求，ADC1回调先标定零位再接管闭环
+            MotorControl_SetSpeed(50);
+        }
+        else if(event.id == KEY_2)
+        {
+            // 发送停机请求，由ADC1回调关断功率PWM
+            MotorControl_SetSpeed(0);
+        }
+    }
   }
   /* USER CODE END StartMotorTask */
 }
@@ -286,7 +298,6 @@ void StartTelemetryTask(void *argument)
     {
       last_tx = now;
       TX_proc();
-      ADC_VBusRead();
     }
     // 两次DMA发送之间，从uart_printf队列取出文本并发送
     else if(osMessageQueueGet(xUartTxQueueHandle, buf, NULL, tx_period - elapsed) == osOK)

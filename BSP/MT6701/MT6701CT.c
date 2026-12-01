@@ -3,6 +3,8 @@
 
 static MT6701_SensorType mt6701 = {0};
 uint8_t mt6701_rx_buf[3] = {0};
+#define MT6701_POSITION_VALID (1U << 14)
+static volatile uint32_t position_frame;
 
 
 /*
@@ -61,6 +63,7 @@ void MT6701_Init(void)
     /* 清零传感器状态 */
     memset(&mt6701, 0, sizeof(mt6701));
     mt6701.error_filter_cnt = 5;
+    position_frame = 0U;
 }
 
 /*
@@ -74,8 +77,13 @@ void MT6701_Init(void)
 */
 void MT6701_TriggerRead(void)
 {
+    // 上一帧还在传输时保留片选，等DMA完成再开始下一帧
+    if(HAL_SPI_GetState(&hspi1) != HAL_SPI_STATE_READY)
+        return;
+
     MT6701_CS_LOW();
-    HAL_SPI_Receive_DMA(&hspi1, mt6701_rx_buf, 3);
+    if(HAL_SPI_Receive_DMA(&hspi1, mt6701_rx_buf, 3) != HAL_OK)
+        MT6701_CS_HIGH();
 }
 
 /*
@@ -102,6 +110,15 @@ void MT6701_ProcessDMA(void)
           (uint32_t)mt6701_rx_buf[2];
     mt6701.data_raw = raw;
 
+    // 一次写入帧序号、角度和有效位，供ADC中断读取同一帧
+    uint32_t frame = (position_frame & 0xFFFF0000U) + 0x10000U;
+    uint8_t crc_ok = (MT6701_CalcCRC(raw >> 6U) == (raw & MT6701_CRC_MASK));
+    angle_cnt = (uint16_t)((raw & MT6701_ANGLE_MASK) >> MT6701_ANGLE_SHIFT);
+    // Mg[3]为失锁，Mg[1:0]为磁场强弱，Mg[2]为按压状态
+    if(crc_ok && (raw & (0x0BU << 6U)) == 0U)
+        frame |= MT6701_POSITION_VALID | angle_cnt;
+    position_frame = frame;
+
     /* 检测磁铁远离 (全零数据) */
     if (raw == 0x00000000U)
     {
@@ -110,14 +127,13 @@ void MT6701_ProcessDMA(void)
     }
 
     /* CRC6校验 */
-    if (MT6701_CalcCRC(raw >> 6) == (raw & MT6701_CRC_MASK))
+    if (crc_ok)
     {
         mt6701.error_raw = 0;   /* 校验通过 */
     }
     /* CRC失败不设error_raw=1，匹配例程行为：CRC仅作质量参考 */
 
     /* 提取14位角度 [23:10]，转换为机械角度 [0, 2π) 弧度 */
-    angle_cnt = (uint16_t)((raw & MT6701_ANGLE_MASK) >> MT6701_ANGLE_SHIFT);
     mt6701.mech_angle = (float)angle_cnt * Value_2PI / (float)MT6701_COUNTER_MAX;
 
     /* 保存本次有效数据 */
@@ -159,6 +175,24 @@ float MT6701_GetAngle(void)
 uint32_t MT6701_GetRawFrame(void)
 {
     return mt6701.data_raw;
+}
+
+uint8_t MT6701_ReadPosition(uint16_t *count, uint16_t *frame_id)
+{
+    // 给闭环返回经过CRC和磁场状态检查的14位角度及帧序号
+    uint32_t frame = position_frame;
+    *count = (uint16_t)(frame & (MT6701_COUNTER_MAX - 1U));
+    *frame_id = (uint16_t)(frame >> 16U);
+    return (frame & MT6701_POSITION_VALID) != 0U;
+}
+
+void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
+{
+    if(hspi == &hspi1)
+    {
+        MT6701_CS_HIGH();
+        position_frame = (position_frame & 0xFFFF0000U) + 0x10000U;
+    }
 }
 
 void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef *hspi)

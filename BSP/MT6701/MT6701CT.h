@@ -41,6 +41,7 @@ void  MT6701_Init(void);
 void  MT6701_TriggerRead(void);         /* 拉低CS + 启动DMA读取，由TIM1 ISR调用 */
 void  MT6701_ProcessDMA(void);          /* DMA完成后处理数据，由SPI回调调用 */
 float MT6701_GetAngle(void);
+uint8_t MT6701_ReadPosition(uint16_t *count, uint16_t *frame_id);
 uint32_t MT6701_GetRawFrame(void);      /* 读取SPI DMA接收完成的原始帧 */
 
 #endif

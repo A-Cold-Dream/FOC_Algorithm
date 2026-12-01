@@ -5,7 +5,9 @@
 #include "tim.h"
 #include "adc.h"
 #include "led.h"
+#include "adc_app.h"
 #include "MT6701CT.h"
+#include "motor_control.h"
 
 
 
