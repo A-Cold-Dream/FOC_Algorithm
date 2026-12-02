@@ -86,6 +86,13 @@ const osThreadAttr_t TelemetryTask_attributes = {
   .priority = (osPriority_t) osPriorityBelowNormal,
   .stack_size = 256 * 4
 };
+/* Definitions for CANTask */
+osThreadId_t CANTaskHandle;
+const osThreadAttr_t CANTask_attributes = {
+  .name = "CANTask",
+  .priority = (osPriority_t) osPriorityNormal1,
+  .stack_size = 256 * 4
+};
 /* Definitions for xKeyQueue */
 osMessageQueueId_t xKeyQueueHandle;
 const osMessageQueueAttr_t xKeyQueue_attributes = {
@@ -116,6 +123,7 @@ void StartMotorTask(void *argument);
 void StartKeyTask(void *argument);
 void StartLedTask(void *argument);
 void StartTelemetryTask(void *argument);
+void StartCANTask(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -171,6 +179,9 @@ void MX_FREERTOS_Init(void) {
   /* creation of TelemetryTask */
   TelemetryTaskHandle = osThreadNew(StartTelemetryTask, NULL, &TelemetryTask_attributes);
 
+  /* creation of CANTask */
+  CANTaskHandle = osThreadNew(StartCANTask, NULL, &CANTask_attributes);
+
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
@@ -210,6 +221,13 @@ void StartMotorTask(void *argument)
             // 发送停机请求，由ADC1回调关断功率PWM
             MotorControl_SetSpeed(0);
         }
+        else if (event.id == KEY_3) {
+            MotorControl_SetSpeed(100);
+        }
+        else if (event.id == KEY_4) {
+            MotorControl_SetSpeed(200);
+        }
+
     }
   }
   /* USER CODE END StartMotorTask */
@@ -308,6 +326,24 @@ void StartTelemetryTask(void *argument)
     }
   }
   /* USER CODE END StartTelemetryTask */
+}
+
+/* USER CODE BEGIN Header_StartCANTask */
+/**
+* @brief Function implementing the CANTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartCANTask */
+void StartCANTask(void *argument)
+{
+  /* USER CODE BEGIN StartCANTask */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END StartCANTask */
 }
 
 /* Private application code --------------------------------------------------*/

@@ -45,7 +45,6 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
-
     Middlewares/FOC/Generated/My_FOC.c
     BSP/KEY/key.c
     BSP/LED/led.c
@@ -53,13 +52,13 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     APP/Services/motor_control.c
     APP/Tasks/uart_app.c
     APP/Tasks/adc_app.c
+    APP/Tasks/can_app.c
     System/system_init.c
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
-
     Middlewares/FOC/Generated
     BSP/KEY
     BSP/LED

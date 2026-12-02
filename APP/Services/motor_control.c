@@ -10,7 +10,7 @@
 #define ALIGN_SETTLE_STEPS     4000U  // 200 ms
 #define ALIGN_AVERAGE_STEPS    2000U  // 取各对齐点最后100 ms
 #define ALIGN_RELEASE_STEPS    400U   // 关断20 ms后由模型接管
-#define ALIGN_VOLTAGE          1.0f
+#define ALIGN_VOLTAGE          3.0f
 #define ALIGN_CURRENT_LIMIT    0.8f
 #define ALIGN_CURRENT_MIN      0.02f
 #define ALIGN_STABLE_COUNTS    (MT6701_COUNTER_MAX / 360U)
@@ -19,7 +19,6 @@
 volatile motor_state_t motor_state;
 volatile uint16_t motor_encoder_zero_raw;
 volatile int8_t motor_encoder_direction;
-
 static volatile int16_t target_rpm;
 static uint32_t align_step;
 static int8_t phase_a_sign, phase_b_sign;

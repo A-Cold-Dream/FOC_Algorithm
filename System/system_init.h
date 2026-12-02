@@ -10,8 +10,6 @@
 #include "motor_control.h"
 
 
-
-
 void All_init(void);
 
 #endif
