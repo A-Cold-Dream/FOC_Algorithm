@@ -31,6 +31,7 @@
 #include "motor_control.h"
 #include "uart_app.h"
 #include "adc_app.h"
+#include "can_app.h"
 #include "usart.h"
 #include <stdint.h>
 #include <string.h>
@@ -108,6 +109,11 @@ osMessageQueueId_t xUartTxQueueHandle;
 const osMessageQueueAttr_t xUartTxQueue_attributes = {
   .name = "xUartTxQueue"
 };
+/* Definitions for xCanRxQueue */
+osMessageQueueId_t xCanRxQueueHandle;
+const osMessageQueueAttr_t xCanRxQueue_attributes = {
+  .name = "xCanRxQueue"
+};
 /* Definitions for xUartTXMutex */
 osMutexId_t xUartTXMutexHandle;
 const osMutexAttr_t xUartTXMutex_attributes = {
@@ -161,6 +167,9 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of xUartTxQueue */
   xUartTxQueueHandle = osMessageQueueNew (8, 128, &xUartTxQueue_attributes);
+
+  /* creation of xCanRxQueue */
+  xCanRxQueueHandle = osMessageQueueNew (4, 4, &xCanRxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
@@ -341,6 +350,9 @@ void StartCANTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
+
+    CAN_TestProc();
+
     osDelay(1);
   }
   /* USER CODE END StartCANTask */

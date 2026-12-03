@@ -8,7 +8,7 @@
 #include "adc_app.h"
 #include "MT6701CT.h"
 #include "motor_control.h"
-
+#include "can_app.h"
 
 void All_init(void);
 

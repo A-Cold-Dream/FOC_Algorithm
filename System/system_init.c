@@ -6,6 +6,7 @@ void All_init(void)
     //外设初始化
     LED_init();
     MT6701_Init();
+    FDCANFilter_Init();
 
 
     // 电机PWM初始化
