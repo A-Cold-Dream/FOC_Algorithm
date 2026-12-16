@@ -48,6 +48,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Middlewares/FOC/Generated/My_FOC.c
     BSP/KEY/key.c
     BSP/LED/led.c
+    BSP/CAN/can.c
     BSP/MT6701/MT6701CT.c
     APP/Services/motor_control.c
     APP/Tasks/uart_app.c
@@ -62,6 +63,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     Middlewares/FOC/Generated
     BSP/KEY
     BSP/LED
+    BSP/CAN
     BSP/MT6701
     APP/Services
     APP/Tasks

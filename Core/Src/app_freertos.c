@@ -78,7 +78,7 @@ osThreadId_t LedTaskHandle;
 const osThreadAttr_t LedTask_attributes = {
   .name = "LedTask",
   .priority = (osPriority_t) osPriorityNormal,
-  .stack_size = 64 * 4
+  .stack_size = 96 * 4
 };
 /* Definitions for TelemetryTask */
 osThreadId_t TelemetryTaskHandle;
@@ -98,11 +98,6 @@ const osThreadAttr_t CANTask_attributes = {
 osMessageQueueId_t xKeyQueueHandle;
 const osMessageQueueAttr_t xKeyQueue_attributes = {
   .name = "xKeyQueue"
-};
-/* Definitions for xMotorKeyQueue */
-osMessageQueueId_t xMotorKeyQueueHandle;
-const osMessageQueueAttr_t xMotorKeyQueue_attributes = {
-  .name = "xMotorKeyQueue"
 };
 /* Definitions for xUartTxQueue */
 osMessageQueueId_t xUartTxQueueHandle;
@@ -160,16 +155,13 @@ void MX_FREERTOS_Init(void) {
 
   /* Create the queue(s) */
   /* creation of xKeyQueue */
-  xKeyQueueHandle = osMessageQueueNew (3, sizeof(key_event_t), &xKeyQueue_attributes);
-
-  /* creation of xMotorKeyQueue */
-  xMotorKeyQueueHandle = osMessageQueueNew (8, sizeof(key_event_t), &xMotorKeyQueue_attributes);
+  xKeyQueueHandle = osMessageQueueNew (4, sizeof(key_t), &xKeyQueue_attributes);
 
   /* creation of xUartTxQueue */
   xUartTxQueueHandle = osMessageQueueNew (8, 128, &xUartTxQueue_attributes);
 
   /* creation of xCanRxQueue */
-  xCanRxQueueHandle = osMessageQueueNew (4, 4, &xCanRxQueue_attributes);
+  xCanRxQueueHandle = osMessageQueueNew (4, sizeof(can_frame_t), &xCanRxQueue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
@@ -212,32 +204,32 @@ void StartMotorTask(void *argument)
 {
   /* USER CODE BEGIN StartMotorTask */
 
-  key_event_t event;
+  // key_event_t event;
 
   /* Infinite loop */
   for(;;)
   {
-     if(osMessageQueueGet(xMotorKeyQueueHandle, &event, NULL, osWaitForever) == osOK &&
-       event.action == KEY_EVT_SHORT)
-    {
-        if(event.id == KEY_1)
-        {
-            // 发送50 rpm启动请求，ADC1回调先标定零位再接管闭环
-            MotorControl_SetSpeed(50);
-        }
-        else if(event.id == KEY_2)
-        {
-            // 发送停机请求，由ADC1回调关断功率PWM
-            MotorControl_SetSpeed(0);
-        }
-        else if (event.id == KEY_3) {
-            MotorControl_SetSpeed(100);
-        }
-        else if (event.id == KEY_4) {
-            MotorControl_SetSpeed(200);
-        }
-
-    }
+    //  if(osMessageQueueGet(xMotorKeyQueueHandle, &event, NULL, osWaitForever) == osOK &&
+    //    event.action == KEY_EVT_SHORT)
+    // {
+    //     if(event.id == KEY_1)
+    //     {
+    //         // 发送50 rpm启动请求，ADC1回调先标定零位再接管闭环
+    //         MotorControl_SetSpeed(50);
+    //     }
+    //     else if(event.id == KEY_2)
+    //     {
+    //         // 发送停机请求，由ADC1回调关断功率PWM
+    //         MotorControl_SetSpeed(0);
+    //     }
+    //     else if (event.id == KEY_3) {
+    //         MotorControl_SetSpeed(100);
+    //     }
+    //     else if (event.id == KEY_4) {
+    //         MotorControl_SetSpeed(200);
+    //     }
+    // }
+  osDelay(1);
   }
   /* USER CODE END StartMotorTask */
 }
@@ -252,18 +244,23 @@ void StartMotorTask(void *argument)
 void StartKeyTask(void *argument)
 {
   /* USER CODE BEGIN StartKeyTask */
+  TickType_t last_wake = xTaskGetTickCount();
 
   /* Infinite loop */
   for(;;)
   {
-    for(key_id_t id = KEY_1; id < KEY_NUM; id++){
-      key_event_t event = key_scan(id);
-      if(event.action != KEY_EVT_NONE){
-        osMessageQueuePut(xKeyQueueHandle, &event, 0, osWaitForever);
-        osMessageQueuePut(xMotorKeyQueueHandle, &event, 0, osWaitForever);
+    // 每5 ms扫描四个按键，松开消抖完成后按本次按下时长分发事件
+    for(key_id id = KEY_1; id < KEY_NUM; id++)
+    {
+      if(key_scan(id) == KEY_EVENT_UP)
+      {
+        key_t key = KEY[id];
+        uint32_t press_ms = HAL_GetTick() - key.press_time;
+        key.event = (press_ms < KEY_LONG_PRESS_TIME) ? KEY_EVENT_SHORT : KEY_EVENT_LONG;
+        osMessageQueuePut(xKeyQueueHandle, &key, 0, osWaitForever);
       }
     }
-    vTaskDelay(pdMS_TO_TICKS(5));
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(5));
   }
   /* USER CODE END StartKeyTask */
 }
@@ -278,25 +275,25 @@ void StartKeyTask(void *argument)
 void StartLedTask(void *argument)
 {
   /* USER CODE BEGIN StartLedTask */
-
+  key_t key;
   /* Infinite loop */
   for(;;)
   {
-    key_event_t event;
-    if(osMessageQueueGet(xKeyQueueHandle, &event, NULL, osWaitForever) == osOK &&
-       event.action == KEY_EVT_SHORT){
-      switch (event.id) {
+    // 从按键队列取出短按事件，KEY1、2控制LED1，KEY3、4控制LED2
+    if(osMessageQueueGet(xKeyQueueHandle, &key, NULL, osWaitForever) == osOK &&
+       key.event == KEY_EVENT_SHORT){
+      switch (key.config.name) {
       case KEY_1:
-        LED_ON(&LED_port[0]);
+        LED_ON(&LED_port[LED_1]);
       break;
       case KEY_2:
-        LED_OFF(&LED_port[0]);
+        LED_OFF(&LED_port[LED_1]);
       break;
       case KEY_3:
-        LED_ON(&LED_port[1]);
+        LED_ON(&LED_port[LED_2]);
       break;
       case KEY_4:
-        LED_OFF(&LED_port[1]);
+        LED_OFF(&LED_port[LED_2]);
       break;
       default:
       break;
@@ -347,13 +344,17 @@ void StartTelemetryTask(void *argument)
 void StartCANTask(void *argument)
 {
   /* USER CODE BEGIN StartCANTask */
+  // 接收队列创建完成后，配置FDCAN2滤波器并开启FIFO0接收中断
+  if(xCanRxQueueHandle == NULL || CAN_Init(CAN_RX_ID) != HAL_OK)
+    Error_Handler();
+
+  TickType_t last_wake = xTaskGetTickCount();
   /* Infinite loop */
   for(;;)
   {
-
-    CAN_TestProc();
-
-    osDelay(1);
+    // 每20 ms处理H7下发的报文并回传电机反馈
+    can_proc();
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(20));
   }
   /* USER CODE END StartCANTask */
 }
