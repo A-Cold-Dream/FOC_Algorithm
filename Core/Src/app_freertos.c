@@ -308,28 +308,13 @@ void StartLedTask(void *argument)
 void StartTelemetryTask(void *argument)
 {
   /* USER CODE BEGIN StartTelemetryTask */
-  static char buf[128];
-  const TickType_t tx_period = pdMS_TO_TICKS(50U);
-  TickType_t last_tx = xTaskGetTickCount() - tx_period;
+  TickType_t last_wake = xTaskGetTickCount();
 
   for(;;)
   {
-    TickType_t now = xTaskGetTickCount();
-    TickType_t elapsed = now - last_tx;
-
-    // 每50 ms调用TX_proc发送MT6701角度和原始帧
-    if(elapsed >= tx_period)
-    {
-      last_tx = now;
-      TX_proc();
-    }
-    // 两次DMA发送之间，从uart_printf队列取出文本并发送
-    else if(osMessageQueueGet(xUartTxQueueHandle, buf, NULL, tx_period - elapsed) == osOK)
-    {
-      osMutexAcquire(xUartTXMutexHandle, osWaitForever);
-      HAL_UART_Transmit(&huart3, (uint8_t *)buf, (uint16_t)strlen(buf), HAL_MAX_DELAY);
-      osMutexRelease(xUartTXMutexHandle);
-    }
+    // 每50 ms先发送VOFA+波形，再处理串口调试队列
+    uart_proc();
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(50U));
   }
   /* USER CODE END StartTelemetryTask */
 }

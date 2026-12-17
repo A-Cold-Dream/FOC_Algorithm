@@ -50,6 +50,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     BSP/LED/led.c
     BSP/CAN/can.c
     BSP/MT6701/MT6701CT.c
+    BSP/UART/uart.c
     APP/Services/motor_control.c
     APP/Tasks/uart_app.c
     APP/Tasks/adc_app.c
@@ -65,6 +66,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     BSP/LED
     BSP/CAN
     BSP/MT6701
+    BSP/UART
     APP/Services
     APP/Tasks
     System
