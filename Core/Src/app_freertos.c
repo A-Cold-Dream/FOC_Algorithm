@@ -45,6 +45,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define MOTOR_MAX_RPM    300U    // 与H7摇杆量程和FOC速度限幅一致
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -203,33 +204,31 @@ void MX_FREERTOS_Init(void) {
 void StartMotorTask(void *argument)
 {
   /* USER CODE BEGIN StartMotorTask */
+  TickType_t last_wake = xTaskGetTickCount();
+  can_rx_t cmd;
+  uint8_t wait_zero = 1U;
 
-  // key_event_t event;
+  // 上电时KEY4已经按住可能没有下降沿，进入任务先读取一次按键电平
+  if(HAL_GPIO_ReadPin(KEY[KEY_4].config.GPIO, KEY[KEY_4].config.PIN) == GPIO_PIN_RESET)
+    MotorControl_EmergencyStop();
 
   /* Infinite loop */
   for(;;)
   {
-    //  if(osMessageQueueGet(xMotorKeyQueueHandle, &event, NULL, osWaitForever) == osOK &&
-    //    event.action == KEY_EVT_SHORT)
-    // {
-    //     if(event.id == KEY_1)
-    //     {
-    //         // 发送50 rpm启动请求，ADC1回调先标定零位再接管闭环
-    //         MotorControl_SetSpeed(50);
-    //     }
-    //     else if(event.id == KEY_2)
-    //     {
-    //         // 发送停机请求，由ADC1回调关断功率PWM
-    //         MotorControl_SetSpeed(0);
-    //     }
-    //     else if (event.id == KEY_3) {
-    //         MotorControl_SetSpeed(100);
-    //     }
-    //     else if (event.id == KEY_4) {
-    //         MotorControl_SetSpeed(200);
-    //     }
-    // }
-  osDelay(1);
+    int16_t target_speed = 0;
+
+    // 上电或通信超时后，先收到空挡或D挡的零速指令再允许起转
+    if(!CAN_ReadCommand(&cmd))
+        wait_zero = 1U;
+    else if(cmd.target_rpm == 0U && (cmd.gear == 0U || cmd.gear == 1U))
+        wait_zero = 0U;
+    else if(!wait_zero && cmd.gear == 1U && cmd.target_rpm <= MOTOR_MAX_RPM)
+        target_speed = (int16_t)cmd.target_rpm;
+
+    // 只测试D挡正转，其他挡位及越界转速停机，FOC仍由ADC1回调执行
+    MotorControl_SetSpeed(target_speed);
+
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1U));
   }
   /* USER CODE END StartMotorTask */
 }
@@ -346,6 +345,13 @@ void StartCANTask(void *argument)
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
+
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  // KEY4下降沿直接急停，和ADC1使用相同抢占优先级，不等待按键队列或松手
+  if(GPIO_Pin == KEY[KEY_4].config.PIN)
+    MotorControl_EmergencyStop();
+}
 
 /* USER CODE END Application */
 

@@ -10,6 +10,7 @@ typedef struct{
     uint32_t id;
     uint8_t len;
     uint8_t data[8];
+    uint32_t rx_tick;//接收时刻，单位ms，仅供本地判断超时
 } can_frame_t;//封装CAN类
 
 HAL_StatusTypeDef CAN_Init(uint32_t rx_id);

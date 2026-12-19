@@ -70,6 +70,7 @@ HAL_StatusTypeDef CAN_Receive(can_frame_t *frame)
         return HAL_ERROR;
 
     //填写结构体
+    frame ->rx_tick = HAL_GetTick();
     frame ->id = rxHeader.Identifier;
     frame ->len = rxHeader.DataLength;
     memcpy(frame ->data, rxData, frame ->len);

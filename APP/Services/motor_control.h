@@ -26,7 +26,8 @@ typedef enum{
     MOTOR_ALIGN_CURRENT_LIMIT,
     MOTOR_ALIGN_ERROR,
     MOTOR_MODEL_REJECTED,
-    MOTOR_CURRENT_ERROR
+    MOTOR_CURRENT_ERROR,
+    MOTOR_ESTOP             // KEY4急停锁定，复位后解除
 } motor_state_t;
 
 extern volatile motor_state_t motor_state;
@@ -34,6 +35,7 @@ extern volatile uint16_t motor_encoder_zero_raw;
 extern volatile int8_t motor_encoder_direction;
 
 void MotorControl_SetSpeed(int16_t rpm);
+void MotorControl_EmergencyStop(void);
 void MotorControl_Step(uint8_t current_ready);
 
 #endif

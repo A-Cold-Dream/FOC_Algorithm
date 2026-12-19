@@ -54,12 +54,6 @@ void MotorPWM_SetDuty(float duty_U,float duty_V,float duty_W)
     __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_3, (uint32_t)(duty_W * period));
 }
 
-void MotorControl_SetSpeed(int16_t rpm)
-{
-    // MotorTask发布目标转速，0表示停机，由ADC1回调统一操作PWM
-    target_rpm = rpm;
-}
-
 static int32_t MotorControl_EncoderDelta(uint16_t raw, uint16_t previous)
 {
     // 将跨过16383到0的计数差换成有符号位移
@@ -70,12 +64,35 @@ static int32_t MotorControl_EncoderDelta(uint16_t raw, uint16_t previous)
 
 static void MotorControl_Stop(motor_state_t state)
 {
-    // 清除MOE并丢弃已预装载标志，下一次启动重新准备首帧
-    MotorPWM_Disable();
+    // KEY4中断可能早于TIM1初始化，定时器就绪后直接关断三相PWM
+    if(htim1.Instance == TIM1)
+        MotorPWM_Disable();
     pwm_enabled = 0U;
     pwm_preloaded = 0U;
     RunEnable = 0U;
     motor_state = state;
+}
+
+void MotorControl_EmergencyStop(void)
+{
+    // 按下KEY4立即撤销目标转速并锁定，松开按键和CAN指令都不能解锁
+    target_rpm = 0;
+    MotorControl_Stop(MOTOR_ESTOP);
+}
+
+void MotorControl_SetSpeed(int16_t rpm)
+{
+    // 检查急停和写入转速放在一起，防止任务覆盖KEY4中断刚写入的停机状态
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if(motor_state != MOTOR_ESTOP)
+    {
+        target_rpm = rpm;
+        // 零速或通信超时直接关断PWM，不必等待下一次ADC采样
+        if(rpm == 0 && motor_state != MOTOR_STOPPED)
+            MotorControl_Stop(MOTOR_STOPPED);
+    }
+    __set_PRIMASK(primask);
 }
 
 static void MotorControl_Output(float duty_u, float duty_v, float duty_w)
@@ -193,6 +210,10 @@ static void MotorControl_AlignStep(uint16_t position)
 
 void MotorControl_Step(uint8_t current_ready)
 {
+    // 急停锁定后禁止重新标定或使能PWM，普通零速处理也不能清除锁定
+    if(motor_state == MOTOR_ESTOP)
+        return;
+
     static uint16_t last_frame_id;
     static uint8_t repeated_frame;
     uint16_t position, frame_id;

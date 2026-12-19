@@ -6,6 +6,7 @@
 
 #define CAN_RX_ID     0x123U
 #define CAN_TX_ID     0x124U
+#define CAN_TIMEOUT_MS  100U    // H7每20 ms发一帧，连续100 ms未收到指令则停机
 
 typedef struct{
     uint16_t target_rpm;//目标转速大小，单位rpm
@@ -21,6 +22,8 @@ typedef struct{
 
 extern osMessageQueueId_t xCanRxQueueHandle;
 
+uint8_t CAN_ReadCommand(can_rx_t *cmd);
+uint16_t CAN_GetTargetRPM(void);
 void can_proc(void);
 
 #endif

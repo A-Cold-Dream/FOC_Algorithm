@@ -1,4 +1,5 @@
 #include "uart_app.h"
+#include "can_app.h"
 #include "My_FOC.h"
 #include <math.h>
 #include <stdio.h>
@@ -51,12 +52,11 @@ static void TX_Wave(const float *data, size_t count)
 
 static void TX_proc(void)
 {
-    // 获取FOC目标转速、实际转速和母线电压，闭环停止后不沿用上次转速
-    uint8_t running = RunEnable;
+    // 从CAN应用获取H7目标转速，闭环未启动时也显示收到的指令
     const float channel[] = {
-        running ? MotorSpdRef : 0,          // CH0 目标转速 rpm
-        running ? MotorActSpd_rpm : 0.0f,  // CH1 实际转速 rpm
-        VBus_Sample,                       // CH2 母线电压 V
+        CAN_GetTargetRPM(),                  // CH0 目标转速 rpm
+        RunEnable ? MotorActSpd_rpm : 0.0f,  // CH1 实际转速 rpm
+        VBus_Sample,                         // CH2 母线电压 V
     };
 
     // 调用VOFA+波形发送函数，新增通道直接追加到channel数组
