@@ -1,6 +1,6 @@
 #include "uart_app.h"
 #include "can_app.h"
-#include "My_FOC.h"
+#include "motor_control.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,11 +52,17 @@ static void TX_Wave(const float *data, size_t count)
 
 static void TX_proc(void)
 {
-    // 从CAN应用获取H7目标转速，闭环未启动时也显示收到的指令
+    // 获取电机运行信息，保留前三路波形，区分H7请求和G4实际接受的转速
+    motor_status_t motor;
+    MotorControl_GetStatus(&motor);
     const float channel[] = {
-        CAN_GetTargetRPM(),                  // CH0 目标转速 rpm
-        RunEnable ? MotorActSpd_rpm : 0.0f,  // CH1 实际转速 rpm
-        VBus_Sample,                         // CH2 母线电压 V
+        CAN_GetTargetRPM(),  // CH0 H7目标转速 rpm
+        motor.actual_rpm,    // CH1 编码器实际转速 rpm
+        motor.vbus,          // CH2 母线电压 V
+        motor.target_rpm,    // CH3 电机接受的目标转速 rpm
+        motor.state,         // CH4 电机状态
+        motor.direction,     // CH5 标定方向
+        motor.pwm_enable,    // CH6 PWM输出状态
     };
 
     // 调用VOFA+波形发送函数，新增通道直接追加到channel数组

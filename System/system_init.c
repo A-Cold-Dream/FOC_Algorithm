@@ -7,9 +7,8 @@ void All_init(void)
     LED_init();
     MT6701_Init();
 
-    // 电机PWM初始化
-    PWM_Init();
-    My_FOC_initialize();
+    // 在ADC和TIM1启动前初始化三相PWM和FOC模型
+    MotorControl_Init();
 
     // 校准ADC1并启动注入组中断，等待TIM1触发两相采样
     if(HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED) != HAL_OK ||

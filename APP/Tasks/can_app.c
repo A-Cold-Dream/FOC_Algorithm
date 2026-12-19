@@ -1,5 +1,5 @@
 #include "can_app.h"
-#include "My_FOC.h"
+#include "motor_control.h"
 #include "MT6701CT.h"
 #include <math.h>
 #include <stdlib.h>
@@ -120,9 +120,11 @@ void can_proc(void)
     can_rx_valid = 1U;
     taskEXIT_CRITICAL();
 
-    // 读取FOC实际转速和ADC2母线电压，收到有效指令后回传一帧
-    tx_frame.actual_rpm = (int16_t)lroundf(MotorActSpd_rpm);
-    tx_frame.bus_voltage = (uint16_t)lroundf(VBus_Sample * 100.0f);
+    // 从同一次电机状态中获取实际转速和母线电压，按原0x124格式回传
+    motor_status_t motor;
+    MotorControl_GetStatus(&motor);
+    tx_frame.actual_rpm = (int16_t)lroundf(motor.actual_rpm);
+    tx_frame.bus_voltage = (uint16_t)lroundf(motor.vbus * 100.0f);
     can_pack(&frame, &tx_frame);
     if(CAN_Send(&frame) != HAL_OK)
         can_tx_drop++;

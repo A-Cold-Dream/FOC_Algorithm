@@ -5,9 +5,10 @@
 
 #define ADC_ZERO_SAMPLES   128U//采满128个数据
 
-static uint16_t current_raw_a, current_raw_b;//ab累加值
+static uint16_t current_raw_a, current_raw_b;//A、B相原始采样值
 static float current_zero_a, current_zero_b;//ab零偏
-static volatile uint8_t current_valid;
+static motor_sample_t Motor;//ADC1同一轮采样传给电机控制的数据
+static volatile float bus_voltage;//ADC2最近一次DMA换算的母线电压
 uint32_t Vbus_buf[ADC_VBUS_SAMPLES];//DMA缓存
 
 void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
@@ -23,8 +24,8 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
     if(raw_a == 0U || raw_a >= 4096U - 1U ||
        raw_b == 0U || raw_b >= 4096U - 1U)
     {
-        current_valid = 0U;
-        MotorControl_Step(0U);
+        Motor.current_valid = 0U;
+        MotorControl_Step(&Motor);
         return;
     }
 
@@ -44,16 +45,19 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
         return;
     }
 
-    // 按原始值减零偏换算A、B相电流，用两相电流重建C相
-    ACurrent_Sample = ((float)raw_a - current_zero_a) * (3.3f / (4096U * 0.005f * 50.0f));//(原始值 − 零偏) × Vref / 4096 / (0.005 × 50) 换算
-    BCurrent_Sample = ((float)raw_b - current_zero_b) * (3.3f / (4096U * 0.005f * 50.0f));//(原始值 − 零偏) × Vref / 4096 / (0.005 × 50) 换算
-    CCurrent_Sample = -ACurrent_Sample - BCurrent_Sample;//ic = -ia-ib
+    // 扣除零偏，按5 mΩ采样电阻和50倍放大换算A、B相电流
     current_raw_a = (uint16_t)raw_a;
     current_raw_b = (uint16_t)raw_b;
-    current_valid = 1U;
+    Motor.ia = ((float)raw_a - current_zero_a) * (3.3f / (4096U * 0.005f * 50.0f));
+    Motor.ib = ((float)raw_b - current_zero_b) * (3.3f / (4096U * 0.005f * 50.0f));
+    Motor.current_valid = 1U;
 
-    // 两相电流就绪后，在本次ADC1注入中断执行标定或FOC控制
-    MotorControl_Step(1U);
+    // 获取ADC2母线电压和MT6701最近一帧的机械位置、帧序号
+    Motor.vbus = bus_voltage;
+    Motor.encoder_valid = MT6701_ReadPosition(&Motor.position, &Motor.frame_id);
+
+    // 在ADC1注入完成回调中执行一次标定或FOC控制
+    MotorControl_Step(&Motor);
 }
 
 uint8_t ADC_ReadCurrent(adc_current_sample_t *sample)
@@ -61,15 +65,15 @@ uint8_t ADC_ReadCurrent(adc_current_sample_t *sample)
     // 在串口任务中取出同一轮采样的原始值、零偏和三相电流
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    uint8_t valid = current_valid;
+    uint8_t valid = Motor.current_valid;
     *sample = (adc_current_sample_t){
         .raw_a = current_raw_a,
         .raw_b = current_raw_b,
         .zero_a = current_zero_a,
         .zero_b = current_zero_b,
-        .ia = ACurrent_Sample,
-        .ib = BCurrent_Sample,
-        .ic = CCurrent_Sample
+        .ia = Motor.ia,
+        .ib = Motor.ib,
+        .ic = -Motor.ia - Motor.ib
     };
     __set_PRIMASK(primask);
     return valid;
@@ -82,7 +86,7 @@ static void ADC_VBusRead(const uint32_t *samples)
     for(uint32_t i = 0; i < ADC_VBUS_SAMPLES / 2U; i++)
         sum += samples[i];
 
-    VBus_Sample = (float)sum * (3.3f * 16.0f / (4096U * (ADC_VBUS_SAMPLES / 2U)));
+    bus_voltage = (float)sum * (3.3f * 16.0f / (4096U * (ADC_VBUS_SAMPLES / 2U)));
 }
 
 void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef *hadc)
@@ -100,10 +104,10 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *hadc)
 {
     if(hadc == &hadc2)
-        VBus_Sample = 0.0f;
+        bus_voltage = 0.0f;
     else if(hadc == &hadc1)
     {
-        current_valid = 0U;
-        MotorControl_Step(0U);
+        Motor.current_valid = 0U;
+        MotorControl_Step(&Motor);
     }
 }

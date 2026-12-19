@@ -45,7 +45,6 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define MOTOR_MAX_RPM    300U    // 与H7摇杆量程和FOC速度限幅一致
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -206,7 +205,9 @@ void StartMotorTask(void *argument)
   /* USER CODE BEGIN StartMotorTask */
   TickType_t last_wake = xTaskGetTickCount();
   can_rx_t cmd;
-  uint8_t wait_zero = 1U;
+  motor_status_t motor;
+  uint8_t zero_frames = 0U;
+  uint8_t last_count = 0U;
 
   // 上电时KEY4已经按住可能没有下降沿，进入任务先读取一次按键电平
   if(HAL_GPIO_ReadPin(KEY[KEY_4].config.GPIO, KEY[KEY_4].config.PIN) == GPIO_PIN_RESET)
@@ -215,18 +216,61 @@ void StartMotorTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-    int16_t target_speed = 0;
+    // 每1 ms取一次KEY1按下通知，不等待按键，持续检查CAN通信
+    uint8_t start = ulTaskNotifyTake(pdTRUE, 0U) != 0U;
+    uint8_t online = CAN_ReadCommand(&cmd);
+    MotorControl_GetStatus(&motor);
 
-    // 上电或通信超时后，先收到空挡或D挡的零速指令再允许起转
-    if(!CAN_ReadCommand(&cmd))
-        wait_zero = 1U;
-    else if(cmd.target_rpm == 0U && (cmd.gear == 0U || cmd.gear == 1U))
-        wait_zero = 0U;
-    else if(!wait_zero && cmd.gear == 1U && cmd.target_rpm <= MOTOR_MAX_RPM)
-        target_speed = (int16_t)cmd.target_rpm;
+    // 保留调试器中的电机状态和KEY1按下记录
+    motor_state_text = (uint8_t)motor.state;
+    if(start)
+        motor_key1_seen = 1U;
 
-    // 只测试D挡正转，其他挡位及越界转速停机，FOC仍由ADC1回调执行
-    MotorControl_SetSpeed(target_speed);
+    // CAN超时、倒挡、非法挡位或转速越界，关PWM并撤销启动许可
+    if(!online || cmd.gear > 1U || cmd.target_rpm > MOTOR_MAX_RPM ||
+       (cmd.gear == 0U && cmd.target_rpm != 0U))
+    {
+        zero_frames = 0U;
+        MotorControl_Disarm();
+    }
+    else if(motor.state == MOTOR_STOPPED)
+    {
+        // 只在空挡零速时接受本次KEY1请求，通信恢复后需要重新按键
+        zero_frames = 0U;
+        if(start && cmd.gear == 0U && cmd.target_rpm == 0U)
+            MotorControl_RequestAlign();
+    }
+    else if(motor.state == MOTOR_ALIGNING || motor.state == MOTOR_ALIGN_RELEASE)
+    {
+        // 标定和释放期间保持空挡，提前切挡则取消本次标定
+        if(cmd.gear != 0U)
+            MotorControl_Disarm();
+    }
+    else if(motor.state == MOTOR_READY || motor.state == MOTOR_RUNNING)
+    {
+        if(cmd.gear == 0U)
+        {
+            // 正常回空挡保留零位，再挂D挡时重新确认摇杆零速
+            zero_frames = 0U;
+            MotorControl_SetSpeed(0);
+        }
+        else if(cmd.target_rpm == 0U)
+        {
+            // H7空挡强制发零速，挂D挡后用报文计数区分两帧零速指令
+            if(motor.state == MOTOR_RUNNING)
+                zero_frames = 0U;
+            MotorControl_SetSpeed(0);
+            if(zero_frames < 2U && (zero_frames == 0U || cmd.count != last_count))
+            {
+                last_count = cmd.count;
+                zero_frames++;
+            }
+        }
+        else if(zero_frames == 2U)
+            MotorControl_SetSpeed((int16_t)cmd.target_rpm);
+        else
+            zero_frames = 0U;
+    }
 
     vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1U));
   }
@@ -244,6 +288,9 @@ void StartKeyTask(void *argument)
 {
   /* USER CODE BEGIN StartKeyTask */
   TickType_t last_wake = xTaskGetTickCount();
+  // 上电已按住KEY1时先等待松开，防止自动发起标定
+  uint8_t key1_released =
+      HAL_GPIO_ReadPin(KEY[KEY_1].config.GPIO, KEY[KEY_1].config.PIN) == GPIO_PIN_SET;
 
   /* Infinite loop */
   for(;;)
@@ -251,8 +298,17 @@ void StartKeyTask(void *argument)
     // 每5 ms扫描四个按键，松开消抖完成后按本次按下时长分发事件
     for(key_id id = KEY_1; id < KEY_NUM; id++)
     {
-      if(key_scan(id) == KEY_EVENT_UP)
+      key_event event = key_scan(id);
+
+      // KEY1消抖按下时单独通知电机任务，LED仍使用原来的松手事件队列
+      if(id == KEY_1 && event == KEY_EVENT_DOWN && key1_released)
+        xTaskNotifyGive((TaskHandle_t)MotorTaskHandle);
+
+      if(event == KEY_EVENT_UP)
       {
+        if(id == KEY_1)
+            key1_released = 1U;
+
         key_t key = KEY[id];
         uint32_t press_ms = HAL_GetTick() - key.press_time;
         key.event = (press_ms < KEY_LONG_PRESS_TIME) ? KEY_EVENT_SHORT : KEY_EVENT_LONG;
