@@ -10,6 +10,21 @@
 #include <stdlib.h>
 #include <stdint.h>
 
+/**************** 电机参数 ****************/
+// ADC1每50 us执行一次控制，沿用原工程标定参数
+#define SPEED_STEPS           100U    // 每5 ms更新一次转速
+#define ALIGN_RAMP_STEPS      6000U   // 300 ms内逐步增加对齐电压
+#define ALIGN_HOLD_STEPS      12000U  // 0度对齐共600 ms，包含爬升时间
+#define ALIGN_SWEEP_STEPS     8000U   // 400 ms扫过90度电角度
+#define ALIGN_SETTLE_STEPS    4000U   // 等待转子稳定200 ms
+#define ALIGN_AVERAGE_STEPS   2000U   // 每个对齐点取最后100 ms的平均值
+#define ALIGN_RELEASE_STEPS   400U    // 关PWM并禁用模型20 ms
+#define ALIGN_VOLTAGE         3.0f
+#define ALIGN_CURRENT_LIMIT   0.8f
+#define ALIGN_CURRENT_MIN     0.02f
+#define ALIGN_STABLE_COUNTS   (ENCODER_CPR / 360U)
+#define ALIGN_SWEEP_COUNTS    (ENCODER_CPR / (4U * MOTOR_POLE_PAIRS))
+
 #define ENCODER_CPR         16384U//编码器最大计数
 #define MOTOR_POLE_PAIRS    7//极对数
 #define MOTOR_MAX_RPM       300U//正转测试上限，与H7摇杆和FOC模型一致

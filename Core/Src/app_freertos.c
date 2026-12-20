@@ -45,6 +45,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define MOTOR_KEY1_ALIGN    (1U << 0)  // KEY1请求零位标定
+#define MOTOR_KEY3_TEST     (1U << 1)  // KEY3请求本地闭环测试
+#define MOTOR_TEST_RPM      100        // 按住KEY3时的目标转速
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -208,6 +211,7 @@ void StartMotorTask(void *argument)
   motor_status_t motor;
   uint8_t zero_frames = 0U;
   uint8_t last_count = 0U;
+  uint8_t key3_test = 0U;
 
   // 上电时KEY4已经按住可能没有下降沿，进入任务先读取一次按键电平
   if(HAL_GPIO_ReadPin(KEY[KEY_4].config.GPIO, KEY[KEY_4].config.PIN) == GPIO_PIN_RESET)
@@ -216,39 +220,51 @@ void StartMotorTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-    // 每1 ms取一次KEY1按下通知，不等待按键，持续检查CAN通信
-    uint8_t start = ulTaskNotifyTake(pdTRUE, 0U) != 0U;
-    uint8_t online = CAN_ReadCommand(&cmd);
+    // 每1 ms读取KEY1、KEY3按下通知，取走后清除本次按键事件
+    uint32_t key_events = 0U;
+    xTaskNotifyWait(0U, UINT32_MAX, &key_events, 0U);
     MotorControl_GetStatus(&motor);
 
     // 保留调试器中的电机状态和KEY1按下记录
     motor_state_text = (uint8_t)motor.state;
-    if(start)
+    if(key_events & MOTOR_KEY1_ALIGN)
         motor_key1_seen = 1U;
 
-    // CAN超时、倒挡、非法挡位或转速越界，关PWM并撤销启动许可
-    if(!online || cmd.gear > 1U || cmd.target_rpm > MOTOR_MAX_RPM ||
-       (cmd.gear == 0U && cmd.target_rpm != 0U))
+    if(motor.state == MOTOR_STOPPED)
     {
+        // 停机时按KEY1直接请求零位标定，标定和释放过程由ADC1回调完成
         zero_frames = 0U;
-        MotorControl_Disarm();
-    }
-    else if(motor.state == MOTOR_STOPPED)
-    {
-        // 只在空挡零速时接受本次KEY1请求，通信恢复后需要重新按键
-        zero_frames = 0U;
-        if(start && cmd.gear == 0U && cmd.target_rpm == 0U)
+        if(key_events & MOTOR_KEY1_ALIGN)
             MotorControl_RequestAlign();
-    }
-    else if(motor.state == MOTOR_ALIGNING || motor.state == MOTOR_ALIGN_RELEASE)
-    {
-        // 标定和释放期间保持空挡，提前切挡则取消本次标定
-        if(cmd.gear != 0U)
-            MotorControl_Disarm();
     }
     else if(motor.state == MOTOR_READY || motor.state == MOTOR_RUNNING)
     {
-        if(cmd.gear == 0U)
+        // 标定完成、零速待命时才接受KEY3，避免接管正在运行的CAN指令
+        if((key_events & MOTOR_KEY3_TEST) && motor.state == MOTOR_READY && motor.target_rpm == 0)
+            key3_test = 1U;
+
+        if(key3_test)
+        {
+            // 按住KEY3独立测试100 rpm，松手立即给零速，恢复CAN前重新确认两帧零速
+            zero_frames = 0U;
+            if(HAL_GPIO_ReadPin(KEY[KEY_3].config.GPIO, KEY[KEY_3].config.PIN) == GPIO_PIN_SET)
+            {
+                key3_test = 0U;
+                MotorControl_SetSpeed(0);
+            }
+            else
+                MotorControl_SetSpeed(MOTOR_TEST_RPM);
+        }
+        // 非本地测试时按原逻辑读取CAN挡位和目标转速
+        else if(!CAN_ReadCommand(&cmd) || cmd.gear > 1U || cmd.target_rpm > MOTOR_MAX_RPM ||
+                (cmd.gear == 0U && cmd.target_rpm != 0U))
+        {
+            zero_frames = 0U;
+            // 已给速或正在运行时，通信超时或指令异常立即停机，重新按KEY1才可启动
+            if(motor.state == MOTOR_RUNNING || motor.target_rpm != 0)
+                MotorControl_Disarm();
+        }
+        else if(cmd.gear == 0U)
         {
             // 正常回空挡保留零位，再挂D挡时重新确认摇杆零速
             zero_frames = 0U;
@@ -271,6 +287,8 @@ void StartMotorTask(void *argument)
         else
             zero_frames = 0U;
     }
+    else
+        key3_test = 0U;  // 标定、故障或急停期间不保留测试请求
 
     vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1U));
   }
@@ -300,9 +318,11 @@ void StartKeyTask(void *argument)
     {
       key_event event = key_scan(id);
 
-      // KEY1消抖按下时单独通知电机任务，LED仍使用原来的松手事件队列
+      // 按键消抖后用不同通知位区分标定和测试，LED仍使用原来的松手事件队列
       if(id == KEY_1 && event == KEY_EVENT_DOWN && key1_released)
-        xTaskNotifyGive((TaskHandle_t)MotorTaskHandle);
+        xTaskNotify((TaskHandle_t)MotorTaskHandle, MOTOR_KEY1_ALIGN, eSetBits);
+      else if(id == KEY_3 && event == KEY_EVENT_DOWN)
+        xTaskNotify((TaskHandle_t)MotorTaskHandle, MOTOR_KEY3_TEST, eSetBits);
 
       if(event == KEY_EVENT_UP)
       {
