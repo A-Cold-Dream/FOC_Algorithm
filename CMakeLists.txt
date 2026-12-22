@@ -58,6 +58,20 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     System/system_init.c
 )
 
+# Debug下仅优化20 kHz采样和控制中断路径，给串口、CAN和按键任务留出执行时间
+set_source_files_properties(
+    Middlewares/FOC/Generated/My_FOC.c
+    APP/Services/motor_control.c
+    APP/Tasks/adc_app.c
+    BSP/MT6701/MT6701CT.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_adc.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_dma.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_spi.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_tim.c
+    TARGET_DIRECTORY ${CMAKE_PROJECT_NAME} STM32_Drivers
+    PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>"
+)
+
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths

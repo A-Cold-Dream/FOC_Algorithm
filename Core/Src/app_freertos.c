@@ -47,7 +47,7 @@
 /* USER CODE BEGIN PD */
 #define MOTOR_KEY1_ALIGN    (1U << 0)  // KEY1请求零位标定
 #define MOTOR_KEY3_TEST     (1U << 1)  // KEY3请求本地闭环测试
-#define MOTOR_TEST_RPM      100        // 按住KEY3时的目标转速
+#define MOTOR_TEST_RPM      100        // KEY3本地闭环测试转速
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -206,12 +206,11 @@ void MX_FREERTOS_Init(void) {
 void StartMotorTask(void *argument)
 {
   /* USER CODE BEGIN StartMotorTask */
-  TickType_t last_wake = xTaskGetTickCount();
   can_rx_t cmd;
   motor_status_t motor;
-  uint8_t zero_frames = 0U;
-  uint8_t last_count = 0U;
   uint8_t key3_test = 0U;
+  uint32_t ready_tick = 0U;
+  enum {CAN_WAIT_READY, CAN_WAIT_FIRST, CAN_WAIT_ZERO, CAN_ENABLED} can_state = CAN_WAIT_READY;
 
   // 上电时KEY4已经按住可能没有下降沿，进入任务先读取一次按键电平
   if(HAL_GPIO_ReadPin(KEY[KEY_4].config.GPIO, KEY[KEY_4].config.PIN) == GPIO_PIN_RESET)
@@ -220,9 +219,9 @@ void StartMotorTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-    // 每1 ms读取KEY1、KEY3按下通知，取走后清除本次按键事件
+    // 收到按键通知立即处理，没有按键时每1 ms检查一次CAN超时
     uint32_t key_events = 0U;
-    xTaskNotifyWait(0U, UINT32_MAX, &key_events, 0U);
+    xTaskNotifyWait(0U, UINT32_MAX, &key_events, pdMS_TO_TICKS(1U));
     MotorControl_GetStatus(&motor);
 
     // 保留调试器中的电机状态和KEY1按下记录
@@ -233,64 +232,63 @@ void StartMotorTask(void *argument)
     if(motor.state == MOTOR_STOPPED)
     {
         // 停机时按KEY1直接请求零位标定，标定和释放过程由ADC1回调完成
-        zero_frames = 0U;
+        can_state = CAN_WAIT_READY;
         if(key_events & MOTOR_KEY1_ALIGN)
             MotorControl_RequestAlign();
     }
     else if(motor.state == MOTOR_READY || motor.state == MOTOR_RUNNING)
     {
-        // 标定完成、零速待命时才接受KEY3，避免接管正在运行的CAN指令
-        if((key_events & MOTOR_KEY3_TEST) && motor.state == MOTOR_READY && motor.target_rpm == 0)
-            key3_test = 1U;
-
+        // 再按一次KEY3结束本地测试，保留零位，防止CAN立即接管
         if(key3_test)
         {
-            // 按住KEY3独立测试100 rpm，松手立即给零速，恢复CAN前重新确认两帧零速
-            zero_frames = 0U;
-            if(HAL_GPIO_ReadPin(KEY[KEY_3].config.GPIO, KEY[KEY_3].config.PIN) == GPIO_PIN_SET)
+            if(key_events & MOTOR_KEY3_TEST)
             {
-                key3_test = 0U;
                 MotorControl_SetSpeed(0);
+                key3_test = 0U;
+                can_state = CAN_WAIT_READY;
             }
-            else
-                MotorControl_SetSpeed(MOTOR_TEST_RPM);
+            continue;
         }
-        // 非本地测试时按原逻辑读取CAN挡位和目标转速
-        else if(!CAN_ReadCommand(&cmd) || cmd.gear > 1U || cmd.target_rpm > MOTOR_MAX_RPM ||
-                (cmd.gear == 0U && cmd.target_rpm != 0U))
+
+        // 零速待命时按一次KEY3给100 rpm，松手后保持，长按不重复写转速
+        if((key_events & MOTOR_KEY3_TEST) && motor.state == MOTOR_READY && motor.target_rpm == 0)
         {
-            zero_frames = 0U;
+            MotorControl_SetSpeed(MOTOR_TEST_RPM);
+            key3_test = 1U;
+            continue;
+        }
+
+        // 标定完成或退出本地测试后，按帧的实际接收时间区分新旧指令
+        if(can_state == CAN_WAIT_READY)
+        {
+            ready_tick = HAL_GetTick();
+            can_state = CAN_WAIT_FIRST;
+        }
+        if(!CAN_ReadCommand(&cmd) || cmd.gear > 1U || cmd.target_rpm > MOTOR_MAX_RPM ||
+           (cmd.gear == 0U && cmd.target_rpm != 0U))
+        {
             // 已给速或正在运行时，通信超时或指令异常立即停机，重新按KEY1才可启动
             if(motor.state == MOTOR_RUNNING || motor.target_rpm != 0)
                 MotorControl_Disarm();
+            continue;
         }
-        else if(cmd.gear == 0U)
+
+        // 进入待命前已有非零指令时先等摇杆回零，避免沿用标定期间的转速
+        if(can_state == CAN_WAIT_FIRST)
+            can_state = (int32_t)(cmd.rx_tick - ready_tick) > 0 ? CAN_ENABLED : CAN_WAIT_ZERO;
+
+        // H7空挡会强制发零速，切回D挡后用一帧零速确认摇杆回零，不检查计数字节
+        if(cmd.target_rpm == 0U)
         {
-            // 正常回空挡保留零位，再挂D挡时重新确认摇杆零速
-            zero_frames = 0U;
-            MotorControl_SetSpeed(0);
+            if(motor.target_rpm != 0)
+                MotorControl_SetSpeed(0);
+            can_state = cmd.gear == 1U ? CAN_ENABLED : CAN_WAIT_ZERO;
         }
-        else if(cmd.target_rpm == 0U)
-        {
-            // H7空挡强制发零速，挂D挡后用报文计数区分两帧零速指令
-            if(motor.state == MOTOR_RUNNING)
-                zero_frames = 0U;
-            MotorControl_SetSpeed(0);
-            if(zero_frames < 2U && (zero_frames == 0U || cmd.count != last_count))
-            {
-                last_count = cmd.count;
-                zero_frames++;
-            }
-        }
-        else if(zero_frames == 2U)
+        else if(can_state == CAN_ENABLED && motor.target_rpm != cmd.target_rpm)
             MotorControl_SetSpeed((int16_t)cmd.target_rpm);
-        else
-            zero_frames = 0U;
     }
     else
         key3_test = 0U;  // 标定、故障或急停期间不保留测试请求
-
-    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1U));
   }
   /* USER CODE END StartMotorTask */
 }

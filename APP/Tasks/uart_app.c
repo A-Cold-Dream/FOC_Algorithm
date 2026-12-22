@@ -9,28 +9,34 @@
 extern osMutexId_t xUartTXMutexHandle;
 static TaskHandle_t volatile xUartTxTaskHandle;//等待DMA发送完成的任务
 static char tx_buf[UART_TX_SIZE + 1U];//日志前留一个字符标记文本
+static volatile uint32_t uart_wave_sent;//波形发送完成帧数
+static volatile uint32_t uart_wave_drop;//未能发送的波形帧数
+static volatile uint32_t uart_tx_timeout;//等待DMA发送完成超时次数
 
-static void uart_send_wait(uint16_t len)
+static uint8_t uart_send_wait(uint16_t len)
 {
     // 与usart.c中的fputc共用发送锁，避免同时操作USART3
     if(osMutexAcquire(xUartTXMutexHandle, pdMS_TO_TICKS(1U)) != osOK)
-        return;
+        return 0U;
 
-    // 先记录等待通知的任务，再调用BSP启动DMA发送
+    // 清除上一帧的通知，再启动本帧DMA发送
+    ulTaskNotifyTake(pdTRUE, 0U);
     xUartTxTaskHandle = xTaskGetCurrentTaskHandle();
     HAL_StatusTypeDef status = UART_SendDMA((const uint8_t *)tx_buf, len);
     uint32_t done = (status == HAL_OK) ? ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20U)) : 0U;
     xUartTxTaskHandle = NULL;
-    if(status == HAL_OK && done == 0U)
+    if(done == 0U)
     {
-        // 发送超时，停止本次DMA并清除迟到的完成通知
+        // 持有发送锁时遇到串口忙、启动失败或等待超时，结束本次发送，下周期重发波形
+        if(status == HAL_OK)
+            uart_tx_timeout++;
         UART_AbortTX();
-        ulTaskNotifyTake(pdTRUE, 0U);
     }
     osMutexRelease(xUartTXMutexHandle);
+    return done != 0U;
 }
 
-static void TX_Wave(const float *data, size_t count)
+static uint8_t TX_Wave(const float *data, size_t count)
 {
     size_t len = 0U;
 
@@ -44,13 +50,13 @@ static void TX_Wave(const float *data, size_t count)
         int n = snprintf(tx_buf + len, sizeof(tx_buf) - len, "%s%ld.%02ld%c",
                          value < 0 ? "-" : "", num / 100L, num % 100L, end);
         if(n < 0 || (size_t)n >= sizeof(tx_buf) - len)
-            return;
+            return 0U;
         len += (size_t)n;
     }
-    uart_send_wait((uint16_t)len);
+    return uart_send_wait((uint16_t)len);
 }
 
-static void TX_proc(void)
+static uint8_t TX_proc(void)
 {
     // 获取电机运行信息，保留前三路波形，区分H7请求和G4实际接受的转速
     motor_status_t motor;
@@ -66,13 +72,20 @@ static void TX_proc(void)
     };
 
     // 调用VOFA+波形发送函数，新增通道直接追加到channel数组
-    TX_Wave(channel, sizeof(channel) / sizeof(channel[0]));
+    return TX_Wave(channel, sizeof(channel) / sizeof(channel[0]));
 }
 
 void uart_proc(void)
 {
-    // 优先发送一帧波形，每个周期最多取出一条uart_printf日志
-    TX_proc();
+    // 波形发送失败时跳过日志，下一周期优先发送最新的转速
+    if(!TX_proc())
+    {
+        uart_wave_drop++;
+        return;
+    }
+    uart_wave_sent++;
+
+    // 每个周期最多取出一条uart_printf日志
     if(osMessageQueueGet(MYQUEUEHANDLE, tx_buf + 1, NULL, 0U) != osOK)
         return;
 

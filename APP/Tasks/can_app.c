@@ -5,7 +5,6 @@
 #include <stdlib.h>
 
 static volatile can_rx_t rx_frame;//最近一次收到的H7指令
-static uint32_t can_rx_tick;//最近一帧0x123的接收时刻
 static uint8_t can_rx_valid;
 static volatile uint32_t can_rx_drop;//接收队列已满时丢弃的帧数
 static volatile uint32_t can_tx_drop;//反馈未能加入发送FIFO的次数
@@ -16,13 +15,14 @@ static void can_unpack(const can_frame_t *frame, can_rx_t *rx)
     rx->target_rpm = (uint16_t)frame->data[0] | ((uint16_t)frame->data[1] << 8);
     rx->gear = frame->data[2];
     rx->count = frame->data[3];
+    rx->rx_tick = frame->rx_tick;
 }
 
 uint8_t CAN_ReadCommand(can_rx_t *cmd)
 {
     // 按CAN接收时刻判断超时，转速和挡位取自同一帧
     taskENTER_CRITICAL();
-    if(HAL_GetTick() - can_rx_tick >= CAN_TIMEOUT_MS)
+    if(HAL_GetTick() - rx_frame.rx_tick >= CAN_TIMEOUT_MS)
         can_rx_valid = 0U;
     uint8_t valid = can_rx_valid;
     *cmd = rx_frame;
@@ -94,7 +94,6 @@ void can_proc(void)
     can_frame_t frame;
     can_rx_t cmd;
     can_tx_t tx_frame;
-    uint32_t rx_tick = 0U;
     uint8_t received = 0U;
 
     // 即使H7暂停发帧，也按任务周期累计编码器圈数
@@ -106,7 +105,6 @@ void can_proc(void)
         if(frame.id == CAN_RX_ID && frame.len == 4U)
         {
             can_unpack(&frame, &cmd);
-            rx_tick = frame.rx_tick;
             received = 1U;
         }
     }
@@ -116,7 +114,6 @@ void can_proc(void)
     // 一次发布最后一帧指令和时间，避免MotorTask读到新转速和旧挡位
     taskENTER_CRITICAL();
     rx_frame = cmd;
-    can_rx_tick = rx_tick;
     can_rx_valid = 1U;
     taskEXIT_CRITICAL();
 

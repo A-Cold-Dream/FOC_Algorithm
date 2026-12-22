@@ -12,6 +12,7 @@ typedef struct{
     uint16_t target_rpm;//目标转速大小，单位rpm
     uint8_t gear;//挡位，0为空挡，1为D挡，2为R挡
     uint8_t count;//报文计数
+    uint32_t rx_tick;//G4接收本帧的时刻，单位ms，不占CAN报文字节
 } can_rx_t;
 
 typedef struct{
